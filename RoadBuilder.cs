@@ -128,12 +128,18 @@ public static class RoadBuilder
 		foreach (var j in Enumerable.Range(0, newCurvedPoints.Count))
 		{
 			vertices.Add(center);
-			vertices.Add(newCurvedPoints[j]);
+			var pointA = newCurvedPoints[j];
+			vertices.Add(pointA);
 			var pIdx = Mathf.Wrap(j + 1, 0, newCurvedPoints.Count);
-			vertices.Add(newCurvedPoints[pIdx]);
+			var pointB = newCurvedPoints[pIdx];
+			vertices.Add(pointB);
 
 			var idxOff = j * 3;
 			indices.AddRange (new List<int> {idxOff+0, idxOff+1, idxOff+2});
+			uvs.AddRange(new List<Vector2>{
+				new Vector2(center.X, center.Z), 
+				new Vector2(pointA.X, pointA.Z), 
+				new Vector2(pointB.X, pointB.Z)});
 		}
 
 		// Initialize the ArrayMesh.
@@ -142,6 +148,7 @@ public static class RoadBuilder
 		arrays.Resize((int)Mesh.ArrayType.Max);
 		arrays[(int)Mesh.ArrayType.Vertex] = vertices.ToArray();
 		arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
+		arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
 
 		// Create the Mesh.
 		arrMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
