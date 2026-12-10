@@ -13,6 +13,17 @@ public static class RoadBuilder
 		public Curve3D curve;
 		public Offset offset;
 		public float width;
+
+		public (Vector3, Vector3) getLRPoints()
+		{
+			var offsetF = offset == Offset.Start ? 0f : curve.GetBakedLength();
+			var (rpoint, lpoint) = sampleRLPointAlongCurve(curve, width, offsetF);
+			if (offset == Offset.Start)
+			{
+				return (lpoint, rpoint);
+			}
+			return (rpoint, lpoint);
+		}
 	}
 
 	public class Intersection
@@ -33,21 +44,41 @@ public static class RoadBuilder
 	public static Mesh buildIntersectionMesh(Intersection intersection)
 	{		
 		var allPoints = new List<Vector3>();
+
+		var centerForSorting = intersection.junctions.Aggregate(Vector3.Zero, (curr, j) =>
+		{
+			var (r, l) = j.getLRPoints();
+			return curr + r + l;
+		})/(intersection.junctions.Count * 2);
+
+		intersection.junctions.Sort((junca, juncb) =>
+		{
+			var (ra, la) = junca.getLRPoints();
+			var (rb, lb) = juncb.getLRPoints();
+
+			var aDir = ra - centerForSorting;
+			var bDir = rb - centerForSorting;
+
+			var angleA = aDir.SignedAngleTo(Vector3.Right, Vector3.Up);
+			var angleB = bDir.SignedAngleTo(Vector3.Right, Vector3.Up);
+
+			if (angleA > angleB)
+			{
+				return 1;
+			}
+			if (angleA < angleB)
+			{
+				return -1;
+			}
+
+			return 0;
+		});
+
 		foreach (var junction in intersection.junctions)
 		{
-			var offset = junction.offset == Junction.Offset.Start ? 0f : junction.curve.GetBakedLength();
-			var (rpoint, lpoint) = sampleRLPointAlongCurve(junction.curve, junction.width, offset);
-			if (junction.offset == Junction.Offset.Start)
-			{
-				allPoints.Add(lpoint);
-				allPoints.Add(rpoint);
-			}
-			else
-			{				
-				allPoints.Add(rpoint);
-				allPoints.Add(lpoint);
-			}
- 
+			var (l, r) = junction.getLRPoints();
+			allPoints.Add(l);
+			allPoints.Add(r);
 		}
 		
 		var center = allPoints.Aggregate(Vector3.Zero, (curr, x) => curr + x)/allPoints.Count;

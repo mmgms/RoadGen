@@ -68,10 +68,10 @@ public partial class Main : Node3D
 		var (curveD, meshD) = addTestRoad ([new Vector3(0, 0, farIntrval), new Vector3(0, 0, nearIntrval)]);
 
 		var intersection = new RoadBuilder.Intersection();
-		intersection.addJunction(curveA, RoadBuilder.Junction.Offset.End, roadWidth);
-		intersection.addJunction(curveB, RoadBuilder.Junction.Offset.End, roadWidth);
 		intersection.addJunction(curveC, RoadBuilder.Junction.Offset.Start, roadWidth);
+		intersection.addJunction(curveA, RoadBuilder.Junction.Offset.End, roadWidth);
 		intersection.addJunction(curveD, RoadBuilder.Junction.Offset.End, roadWidth);
+		intersection.addJunction(curveB, RoadBuilder.Junction.Offset.End, roadWidth);
 
 		var intersectionMesh = RoadBuilder.buildIntersectionMesh(intersection);
 		var meshInstance = new MeshInstance3D();
