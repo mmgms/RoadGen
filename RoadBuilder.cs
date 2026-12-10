@@ -1,28 +1,169 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using GenericUtils;
 using Godot;
 
 public static class RoadBuilder
 {
-	
 
-	public static Mesh buildRoad(Curve3D curve3D, float width)
+	public class Junction
+	{
+		public enum Offset{Start, End}
+		public Curve3D curve;
+		public Offset offset;
+		public float width;
+	}
+
+	public class Intersection
+	{
+		public List<Junction> junctions=[];
+
+		public void addJunction(Curve3D curve, Junction.Offset offset, float width)
+		{
+			junctions.Add(new Junction
+			{
+				curve = curve,
+				offset = offset,
+				width = width
+			});
+		}
+	}
+
+	public static Mesh buildIntersectionMesh(Intersection intersection)
+	{		
+		var allPoints = new List<Vector3>();
+		foreach (var junction in intersection.junctions)
+		{
+			var offset = junction.offset == Junction.Offset.Start ? 0f : junction.curve.GetBakedLength();
+			var (rpoint, lpoint) = sampleRLPointAlongCurve(junction.curve, junction.width, offset);
+			if (junction.offset == Junction.Offset.Start)
+			{
+				allPoints.Add(lpoint);
+				allPoints.Add(rpoint);
+			}
+			else
+			{				
+				allPoints.Add(rpoint);
+				allPoints.Add(lpoint);
+			}
+ 
+		}
+		
+		var center = allPoints.Aggregate(Vector3.Zero, (curr, x) => curr + x)/allPoints.Count;
+		// DebugDraw3D.DrawSphere(center, 0.1f, Godot.Colors.Red, 1000);
+
+		// foreach (var i in Enumerable.Range(0, allPoints.Count))
+		// {
+		// 	DebugDraw3D.DrawText(allPoints[i], i.ToString(),  32, null, 1000);
+		// }
+
+		// allPoints.Sort((a, b) =>
+		// {
+		// 	var aDir = a - center;
+		// 	var bDir = b - center;
+
+		// 	var angleA = aDir.SignedAngleTo(Vector3.Right, Vector3.Up);
+		// 	var angleB = bDir.SignedAngleTo(Vector3.Right, Vector3.Up);
+
+		// 	if (angleA > angleB)
+		// 	{
+		// 		return 1;
+		// 	}
+		// 	if (angleA < angleB)
+		// 	{
+		// 		return -1;
+		// 	}
+
+		// 	return 0;
+		// });
+
+		var newCurvedPoints = new List<Vector3>();
+
+		var idx = 1;
+		while (idx < allPoints.Count)
+		{
+			var f = allPoints[Mathf.Wrap(idx-1, 0, allPoints.Count)];
+			var a = allPoints[idx];
+			var b = allPoints[Mathf.Wrap(idx+1, 0, allPoints.Count)];
+			var e = allPoints[Mathf.Wrap(idx+2, 0, allPoints.Count)];
+
+			var vecA = (a - f).Rotated(Vector3.Up, Mathf.DegToRad(90));
+			var vecB = (e - b).Rotated(Vector3.Up, Mathf.DegToRad(90));
+
+			// DebugDraw3D.DrawLine(a, a + vecA, Godot.Colors.Green, 1000);
+			// DebugDraw3D.DrawLine(b, b + vecB, Godot.Colors.Red, 1000);
+
+			var res = Geometry2D.LineIntersectsLine(new Vector2(a.X, a.Z), new Vector2(vecA.X, vecA.Z), new Vector2(b.X, b.Z), new Vector2(vecB.X, vecB.Z));
+
+			var controlPointPos = (a + b) / 2;
+			if (res.VariantType != Variant.Type.Nil)
+			{
+				var inters = res.AsVector2();
+				controlPointPos = new Vector3(inters.X, 0, inters.Y); 
+				// DebugDraw3D.DrawSphere(controlPointPos, 0.1f, Godot.Colors.RebeccaPurple, 1000);
+
+			}
+			if (Mathf.Abs(vecA.Dot(vecB)) == 1)
+			{
+				controlPointPos = (a + b) / 2;
+			}
+
+			var bezCurve = new Curve3D();
+			bezCurve.AddPoint(a); 
+			bezCurve.AddPoint(b);
+			bezCurve.SetPointOut(0, controlPointPos - a); 
+			bezCurve.SetPointIn(1, controlPointPos - b); 
+
+			newCurvedPoints.AddRange(bezCurve.Tessellate());
+			idx += 2;
+		}
+
+
+		List<Vector3> vertices = [];
+		List<Vector2> uvs = [];
+		List<int> indices = [];
+
+		foreach (var j in Enumerable.Range(0, newCurvedPoints.Count))
+		{
+			vertices.Add(center);
+			vertices.Add(newCurvedPoints[j]);
+			var pIdx = Mathf.Wrap(j + 1, 0, newCurvedPoints.Count);
+			vertices.Add(newCurvedPoints[pIdx]);
+
+			var idxOff = j * 3;
+			indices.AddRange (new List<int> {idxOff+0, idxOff+1, idxOff+2});
+		}
+
+		// Initialize the ArrayMesh.
+		var arrMesh = new ArrayMesh();
+		Godot.Collections.Array arrays = [];
+		arrays.Resize((int)Mesh.ArrayType.Max);
+		arrays[(int)Mesh.ArrayType.Vertex] = vertices.ToArray();
+		arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
+
+		// Create the Mesh.
+		arrMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+
+		return arrMesh;
+	}
+	
+	public static Mesh buildRoadMesh(Curve3D curve3D, float width)
 	{
 		var curveLen = curve3D.GetBakedLength();
-		var numOfPointsPerUnit = 2;
-		var totalNumOfPoints = (int)(curveLen * numOfPointsPerUnit);
+		var numOfPointsPerUnit = 4;
+		var totalNumOfPoints = (int)MathF.Ceiling(curveLen * numOfPointsPerUnit);
 
 		var vertsR = new List<Vector3>();
 		var vertsL = new List<Vector3>();
 
-		foreach (var i in Enumerable.Range(0, totalNumOfPoints))
-		{
-			var offset = i / numOfPointsPerUnit;
-			// var position = curve3D.SampleBaked(offset);
-			var transform = curve3D.SampleBakedWithRotation(offset);
 
-			var rpoint = transform.Origin - transform.Basis.X * width/2;
-			var lpoint = transform.Origin + transform.Basis.X * width/2;
+		foreach (var i in Enumerable.Range(0, totalNumOfPoints+1))
+		{
+			var offset = (float)i / numOfPointsPerUnit;
+			var (rpoint, lpoint) = sampleRLPointAlongCurve(curve3D, width, offset);
+			// DebugDraw3D.DrawSphere(rpoint, 0.1f, Colors.Red, 1000);
+			// DebugDraw3D.DrawSphere(lpoint, 0.1f, Colors.Green, 1000);
 
 			vertsR.Add(rpoint);
 			vertsL.Add(lpoint);
@@ -33,12 +174,12 @@ public static class RoadBuilder
 
 		List<int> indices = [];
 
-		foreach (var i in Enumerable.Range(1, vertsR.Count))
+		foreach (var i in Enumerable.Range(1, vertsR.Count-1))
 		{
 			var p1 = vertsL[i-1];
 			var p2 = vertsR[i-1];
-			var p3 = vertsL[Mathf.Wrap(i, 0, vertsL.Count-1)];
-			var p4 = vertsR[Mathf.Wrap(i, 0, vertsL.Count-1)];
+			var p3 = vertsL[Mathf.Wrap(i, 0, vertsL.Count)];
+			var p4 = vertsR[Mathf.Wrap(i, 0, vertsL.Count)];
 
 			var offset = 4 * (i-1);
 
@@ -51,7 +192,7 @@ public static class RoadBuilder
 			var t6 = offset + 3;
 
 			vertices.AddRange(new List<Vector3> {p1, p2, p3, p4});
-			indices.AddRange(new List<int> {t1, t2,t3, t4, t5, t6});
+			indices.AddRange(new List<int> {t1, t2,t3, t4, t5, t6});			
 		}
 
 
@@ -66,5 +207,16 @@ public static class RoadBuilder
 		arrMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
 
 		return arrMesh;
+	}
+
+	private static (Vector3, Vector3) sampleRLPointAlongCurve(Curve3D curve3D, float width, float offset)
+	{
+		var transform = curve3D.SampleBakedWithRotation(offset);
+		// DebugDraw3D.DrawGizmo(transform, null, false, 1000);
+
+		var rpoint = transform.Origin + transform.Basis.X * width / 2;
+		var lpoint = transform.Origin - transform.Basis.X * width / 2;
+
+		return (rpoint, lpoint);
 	}
 }
