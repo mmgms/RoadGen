@@ -17,9 +17,24 @@ public partial class Main : Node3D
 
 	private static float roadWidth = 0.5f;
 
+
+	private Color asphaltColor = Colors.Gray;
+	private Color lineColor = Colors.Yellow;
+	private StandardMaterial3D roadMaterial;
+	private StandardMaterial3D intersectionMaterial;
 	private async Task testAsync()
 	{
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+		var roadTexture = await RoadTextureGenerator.generateAsync(this, asphaltColor, lineColor, new Vector2I(512, 512));
+		roadMaterial = new StandardMaterial3D();
+		roadMaterial.AlbedoTexture = roadTexture;
+
+		intersectionMaterial = new StandardMaterial3D();
+		intersectionMaterial.AlbedoColor = asphaltColor;
+
+		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
 		var camera = new Camera3D();
 
 		AddChild(camera);
@@ -61,7 +76,10 @@ public partial class Main : Node3D
 		var intersectionMesh = RoadBuilder.buildIntersectionMesh(intersection);
 		var meshInstance = new MeshInstance3D();
 		meshInstance.Mesh = intersectionMesh;
+		meshInstance.MaterialOverride = intersectionMaterial;
+		
 		AddChild(meshInstance);
+
 		// addTestRoad ([new Vector3(-2, 0, 0), new Vector3(-1, 0, 0)]);
 	}
 
@@ -75,7 +93,7 @@ public partial class Main : Node3D
 		var mesh = RoadBuilder.buildRoadMesh(curve, roadWidth);
 
 		meshInstance.Mesh = mesh;
-
+		meshInstance.MaterialOverride = roadMaterial;
 		AddChild(meshInstance);
 		return (curve, mesh);
 	}

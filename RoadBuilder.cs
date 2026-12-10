@@ -83,6 +83,7 @@ public static class RoadBuilder
 		var idx = 1;
 		while (idx < allPoints.Count)
 		{
+			// ASSUMES ALL ON SAME PLANE AND VECTOR3.UP
 			var f = allPoints[Mathf.Wrap(idx-1, 0, allPoints.Count)];
 			var a = allPoints[idx];
 			var b = allPoints[Mathf.Wrap(idx+1, 0, allPoints.Count)];
@@ -100,7 +101,7 @@ public static class RoadBuilder
 			if (res.VariantType != Variant.Type.Nil)
 			{
 				var inters = res.AsVector2();
-				controlPointPos = new Vector3(inters.X, 0, inters.Y); 
+				controlPointPos = new Vector3(inters.X, a.Y, inters.Y); 
 				// DebugDraw3D.DrawSphere(controlPointPos, 0.1f, Godot.Colors.RebeccaPurple, 1000);
 
 			}
@@ -148,10 +149,9 @@ public static class RoadBuilder
 		return arrMesh;
 	}
 	
-	public static Mesh buildRoadMesh(Curve3D curve3D, float width)
+	public static Mesh buildRoadMesh(Curve3D curve3D, float width, int numOfPointsPerUnit = 4, float uvStretch = 4f)
 	{
 		var curveLen = curve3D.GetBakedLength();
-		var numOfPointsPerUnit = 4;
 		var totalNumOfPoints = (int)MathF.Ceiling(curveLen * numOfPointsPerUnit);
 
 		var vertsR = new List<Vector3>();
@@ -173,6 +173,7 @@ public static class RoadBuilder
 		List<Vector2> uvs = [];
 
 		List<int> indices = [];
+		var uvOffset = 0f;
 
 		foreach (var i in Enumerable.Range(1, vertsR.Count-1))
 		{
@@ -193,6 +194,13 @@ public static class RoadBuilder
 
 			vertices.AddRange(new List<Vector3> {p1, p2, p3, p4});
 			indices.AddRange(new List<int> {t1, t2,t3, t4, t5, t6});			
+
+			var distance = p1.DistanceTo(p2) / uvStretch;
+			var uvDistance = uvOffset + distance;
+			uvs.AddRange(new List<Vector2> {new Vector2(uvOffset, 0), new Vector2(uvOffset, 1), new Vector2(uvDistance, 0), new Vector2(uvDistance, 1)});
+
+			uvOffset += distance;
+
 		}
 
 
@@ -202,6 +210,7 @@ public static class RoadBuilder
 		arrays.Resize((int)Mesh.ArrayType.Max);
 		arrays[(int)Mesh.ArrayType.Vertex] = vertices.ToArray();
 		arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
+		arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
 
 		// Create the Mesh.
 		arrMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
