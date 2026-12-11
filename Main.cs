@@ -42,8 +42,10 @@ public partial class Main : Node3D
 	}
 
 
-	private static float roadWidthMain = 0.7f;
-	private static float roadWidth = 0.5f;
+	private static float roadWidthMain = 7f;
+	private static float roadWidth = 5f;
+
+	private static int pointsPerUnitLength = 1;
 
 
 	private Color asphaltColor = Colors.Gray;
@@ -70,7 +72,7 @@ public partial class Main : Node3D
 		camera = new Camera3D();
 
 		AddChild(camera);
-		camera.Position = Vector3.Up * 7;
+		camera.Position = Vector3.Up * 70;
 		camera.Basis = Basis.Identity.Rotated(Vector3.Right, Mathf.DegToRad(-90));
 
 		// test4wayJunction();
@@ -108,8 +110,13 @@ public partial class Main : Node3D
 				var off = junc.isStart ? RoadBuilder.Junction.Offset.Start : RoadBuilder.Junction.Offset.End;
 				intersectionInfo.addJunction(roadPieceToCurve[junc.roadPiece], off, junc.roadPiece.width);
 			}
-			addIntersection(intersectionInfo);
-			
+			addIntersection(intersectionInfo);		
+		}
+
+		foreach (var child in GenericUtils.NodeUtilities.FindChildren(this, (x) => x is MeshInstance3D))
+		{
+			var meshInstance = child as MeshInstance3D;
+			meshInstance.CreateTrimeshCollision();
 		}
 
 	}
@@ -154,7 +161,7 @@ public partial class Main : Node3D
 		// DebugDraw3D.DrawSphere(curve.GetPointPosition(0), 0.1f, Colors.Green, 1000);
 		// DebugDraw3D.DrawSphere(curve.GetPointPosition(curve.PointCount-1), 0.1f, Colors.Red, 1000);
 		var meshInstance = new MeshInstance3D();
-		var mesh = RoadBuilder.buildRoadMesh(curve, width, 6);
+		var mesh = RoadBuilder.buildRoadMesh(curve, width, pointsPerUnitLength);
 
 		meshInstance.Mesh = mesh;
 		meshInstance.MaterialOverride = roadMaterial;
