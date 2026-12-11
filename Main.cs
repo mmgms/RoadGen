@@ -8,10 +8,16 @@ using System.Threading.Tasks;
 public partial class Main : Node3D
 {
 
+	private String accelerateAction = "accell";
+	private String decelerateAction = "decell";
+	private String turnRight = "turnRight";
+	private String turnLeft = "turnLeft";
+
 	private String forwardAction = "forward";
 	private String backAction = "back";
 	private String leftAction = "left";
 	private String rightAction = "right";
+	private String handbrackeAction = "handbrake";
 	public override void _Ready()
 	{
 		Engine.MaxFps = 60;
@@ -27,18 +33,37 @@ public partial class Main : Node3D
 		InputMap.AddAction(leftAction);
 		InputMap.AddAction(rightAction);
 
-		var ev = new InputEventKey();
-		ev.Keycode = Key.W;
-		InputMap.ActionAddEvent(forwardAction, ev);
-		var ev1 = new InputEventKey();
-		ev1.Keycode = Key.A;
-		InputMap.ActionAddEvent(leftAction, ev1);
-		var ev2 = new InputEventKey();
-		ev2.Keycode = Key.S;
-		InputMap.ActionAddEvent(backAction, ev2);
-		var ev3 = new InputEventKey();
-		ev3.Keycode = Key.D;
-		InputMap.ActionAddEvent(rightAction, ev3);
+		InputMap.AddAction(accelerateAction);
+		InputMap.AddAction(decelerateAction);
+
+		InputMap.AddAction(turnRight);
+		InputMap.AddAction(turnLeft);
+
+		InputMap.AddAction(handbrackeAction);
+
+		var evW = new InputEventKey();
+		evW.Keycode = Key.W;
+		InputMap.ActionAddEvent(forwardAction, evW);
+		var evA = new InputEventKey();
+		evA.Keycode = Key.A;
+		InputMap.ActionAddEvent(leftAction, evA);
+		var evS = new InputEventKey();
+		evS.Keycode = Key.S;
+		InputMap.ActionAddEvent(backAction, evS);
+		var evD = new InputEventKey();
+		evD.Keycode = Key.D;
+		var evSpace = new InputEventKey();
+		evSpace.Keycode = Key.Space;
+
+		InputMap.ActionAddEvent(rightAction, evD);
+
+		InputMap.ActionAddEvent(accelerateAction, evW);
+		InputMap.ActionAddEvent(decelerateAction, evS);
+
+		InputMap.ActionAddEvent(turnLeft, evA);
+		InputMap.ActionAddEvent(turnRight, evD);
+
+		InputMap.ActionAddEvent(handbrackeAction, evSpace);
 	}
 
 
@@ -54,6 +79,11 @@ public partial class Main : Node3D
 	private StandardMaterial3D intersectionMaterial;
 
 	private Camera3D camera;
+
+	private CarScene playerCarScene;
+
+	private uint staticLayer = 0b1;
+	private uint rbLayer = 0b100;
 	private async Task testAsync()
 	{
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -72,14 +102,14 @@ public partial class Main : Node3D
 		camera = new Camera3D();
 
 		AddChild(camera);
-		camera.Position = Vector3.Up * 70;
+		camera.Position = Vector3.Up * 120;
 		camera.Basis = Basis.Identity.Rotated(Vector3.Right, Mathf.DegToRad(-90));
 
 		// test4wayJunction();
 
 		// addTestRoad ([new Vector3(-2, 0, 0), new Vector3(-1, 0, 0)]);
 		var seed = 1532414109;
-		// seed = System.Environment.TickCount;
+		seed = System.Environment.TickCount;
 		GD.Print(seed);
 		var random = new Random(seed);
 		
@@ -118,6 +148,24 @@ public partial class Main : Node3D
 			var meshInstance = child as MeshInstance3D;
 			meshInstance.CreateTrimeshCollision();
 		}
+
+		var groundPlane = new MeshInstance3D();
+		groundPlane.Position = Vector3.Down * 0.1f;
+		groundPlane.Mesh = new PlaneMesh
+		{
+			Orientation = PlaneMesh.OrientationEnum.Y,
+			Size = new Vector2(500, 500),
+			SubdivideDepth = 10,
+			SubdivideWidth = 10
+		};
+
+		AddChild(groundPlane);
+		groundPlane.CreateTrimeshCollision();
+
+		var carParameters = new CarScene.CarParameters();
+		var spawnTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
+		playerCarScene = new CarScene(this, spawnTransform, carParameters, staticLayer, rbLayer);
+
 
 	}
 
@@ -227,17 +275,27 @@ public partial class Main : Node3D
 	}
 
 	private float cameraSpeed = 10;
-	public override void _PhysicsProcess(double delta)
+	private float cameraYoffset = 30;
+	public void process(float delta)
 	{
 		if (camera == null)
 		{
 			return;
 		}
-		var dir = Input.GetVector(leftAction, rightAction, forwardAction, backAction);
-		DebugDraw2D.SetText("dir", dir.ToString());
+		// var dir = Input.GetVector(leftAction, rightAction, forwardAction, backAction);
+		// DebugDraw2D.SetText("dir", dir.ToString());
+		var carAccellInput = Input.GetAxis(decelerateAction, accelerateAction);
+		var turnInput = Input.GetAxis(turnRight, turnLeft);
+		playerCarScene.setMotorInput(carAccellInput);
+		playerCarScene.setTurnInput(turnInput);
+		playerCarScene.setHandBrake(Input.IsActionPressed(handbrackeAction));
 
-		camera.GlobalPosition += cameraSpeed * new Vector3(dir.X, 0, dir.Y) * (float)delta;
-
+		playerCarScene.process(delta);
+		camera.GlobalPosition = new Vector3(playerCarScene.GlobalPosition.X, cameraYoffset, playerCarScene.GlobalPosition.Z);
+	}
+	public override void _PhysicsProcess(double delta)
+	{
+		process((float)delta);
 	}
 
 
