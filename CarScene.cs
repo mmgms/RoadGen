@@ -187,12 +187,12 @@ public partial class CarScene: Node3D
 		DebugDraw3D.DrawLine(contact, contact + forceVector/rb.Mass, Colors.Red);
 	}
 
-	private float acceleration = 300;
+	private float acceleration = 800;
 	private float deceleration = 200;
-	private float maxSpeed = 20;
+	private float maxSpeed = 60;
 
 	private float tireTurnSpeed = 2;
-	private float tireMaxTurnDegrees = 25;
+	private float tireMaxTurnDegrees = 35;
 
 	private float motorInput = 0;
 	private bool handBrake = false;
@@ -215,6 +215,8 @@ public partial class CarScene: Node3D
 		raycastWheel.meshInstance.RotateX((-vel * delta) / raycastWheel.wheelRadius);
 
 		var speedRatio = vel/maxSpeed;
+		DebugDraw2D.SetText("speedration", speedRatio.ToString());
+
 		var acellK = acellCurve.SampleBaked(speedRatio);
 
 		var forceVector = forwardDir * acceleration * motorInput * acellK;
@@ -261,8 +263,11 @@ public partial class CarScene: Node3D
 		var forcePos = raycastWheel.meshInstance.GlobalPosition - rb.GlobalPosition;
 		rb.ApplyForce(xForce, forcePos);
 		rb.ApplyForce(zforce, forcePos);
-		DebugDraw3D.DrawLine(raycastWheel.parentNode.GlobalPosition, raycastWheel.parentNode.GlobalPosition +  xForce/rb.Mass, Colors.YellowGreen);
-		DebugDraw3D.DrawLine(raycastWheel.parentNode.GlobalPosition, raycastWheel.parentNode.GlobalPosition +  zforce/rb.Mass, Colors.PowderBlue);
+		if (!xForce.IsZeroApprox() && !zforce.IsZeroApprox())
+		{			
+			DebugDraw3D.DrawLine(raycastWheel.parentNode.GlobalPosition, raycastWheel.parentNode.GlobalPosition +  xForce/rb.Mass, Colors.YellowGreen);
+			DebugDraw3D.DrawLine(raycastWheel.parentNode.GlobalPosition, raycastWheel.parentNode.GlobalPosition +  zforce/rb.Mass, Colors.PowderBlue);
+		}
 	}
 
 	private PhysicsUtils.Queries.RaycastCollisionResult3D getWheelRaycastRes(RaycastWheel raycastWheel)
@@ -277,7 +282,7 @@ public partial class CarScene: Node3D
 		return PhysicsUtils.Queries.CheckStaticRaycastCollision3D(spaceState3D, staticPhysicsLayer, from, to);
 	}
 
-	private float centerOfMassOffset = 0.5f;
+	private float centerOfMassOffset = 0.8f;
 
 	private float turnInput = 0;
 
@@ -315,7 +320,7 @@ public partial class CarScene: Node3D
 	public void process(float delta)
 	{
 		steeringRotation(delta);
-
+		DebugDraw2D.SetText("speed", rb.LinearVelocity.Length().ToString());
 
 		var grounded = false;
 		foreach (var wheel in raycastWheels)

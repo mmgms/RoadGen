@@ -74,9 +74,11 @@ public partial class Main : Node3D
 
 
 	private Color asphaltColor = Colors.Gray;
+	private Color carColor = Colors.LightGray;
 	private Color lineColor = Colors.Yellow;
 	private StandardMaterial3D roadMaterial;
 	private StandardMaterial3D intersectionMaterial;
+	private StandardMaterial3D carMaterial;
 
 	private Camera3D camera;
 
@@ -97,6 +99,9 @@ public partial class Main : Node3D
 		intersectionMaterial = new StandardMaterial3D();
 		intersectionMaterial.AlbedoColor = asphaltColor;
 
+		carMaterial = new StandardMaterial3D();
+		carMaterial.AlbedoColor = carColor;
+
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
 		camera = new Camera3D();
@@ -109,7 +114,7 @@ public partial class Main : Node3D
 
 		// addTestRoad ([new Vector3(-2, 0, 0), new Vector3(-1, 0, 0)]);
 		var seed = 1532414109;
-		seed = System.Environment.TickCount;
+		// seed = System.Environment.TickCount;
 		GD.Print(seed);
 		var random = new Random(seed);
 		
@@ -165,6 +170,23 @@ public partial class Main : Node3D
 		var carParameters = new CarScene.CarParameters();
 		var spawnTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
 		playerCarScene = new CarScene(this, spawnTransform, carParameters, staticLayer, rbLayer);
+
+		foreach (var child in GenericUtils.NodeUtilities.FindChildren(playerCarScene, (x) => x is MeshInstance3D))
+		{
+			(child as MeshInstance3D).MaterialOverride = carMaterial;
+		}
+
+		var ramp = GenericUtils.MeshGeneration.generateRamp(new Vector3I(7, 6, 3));
+		var rampMesh = new MeshInstance3D();
+		rampMesh.Mesh = ramp;
+		AddChild(rampMesh);
+
+		rampMesh.Position = spawnTransform.Origin + Vector3.Forward * 10 - Vector3.Up;
+		rampMesh.RotateY(Mathf.DegToRad(90));
+		rampMesh.MaterialOverride = carMaterial;
+		rampMesh.CreateConvexCollision();
+	
+
 
 
 	}
@@ -276,6 +298,7 @@ public partial class Main : Node3D
 
 	private float cameraSpeed = 10;
 	private float cameraYoffset = 30;
+	private Vector2 cameraXZoffset = new Vector2(10, 10);
 	public void process(float delta)
 	{
 		if (camera == null)
@@ -291,7 +314,11 @@ public partial class Main : Node3D
 		playerCarScene.setHandBrake(Input.IsActionPressed(handbrackeAction));
 
 		playerCarScene.process(delta);
-		camera.GlobalPosition = new Vector3(playerCarScene.GlobalPosition.X, cameraYoffset, playerCarScene.GlobalPosition.Z);
+		camera.GlobalPosition = new Vector3(
+			playerCarScene.GlobalPosition.X + cameraXZoffset.X, 
+			playerCarScene.GlobalPosition.Y + 
+			cameraYoffset, playerCarScene.GlobalPosition.Z + cameraXZoffset.Y);
+		camera.LookAt(playerCarScene.GlobalPosition);
 	}
 	public override void _PhysicsProcess(double delta)
 	{
