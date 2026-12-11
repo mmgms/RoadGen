@@ -8,6 +8,10 @@ using System.Threading.Tasks;
 public partial class Main : Node3D
 {
 
+	private String forwardAction = "forward";
+	private String backAction = "back";
+	private String leftAction = "left";
+	private String rightAction = "right";
 	public override void _Ready()
 	{
 		Engine.MaxFps = 60;
@@ -15,6 +19,30 @@ public partial class Main : Node3D
 		_ = testAsync();
 	}
 
+	private void addInputActions()
+	{
+
+		InputMap.AddAction(forwardAction);
+		InputMap.AddAction(backAction);
+		InputMap.AddAction(leftAction);
+		InputMap.AddAction(rightAction);
+
+		var ev = new InputEventKey();
+		ev.Keycode = Key.W;
+		InputMap.ActionAddEvent(forwardAction, ev);
+		var ev1 = new InputEventKey();
+		ev1.Keycode = Key.A;
+		InputMap.ActionAddEvent(leftAction, ev1);
+		var ev2 = new InputEventKey();
+		ev2.Keycode = Key.S;
+		InputMap.ActionAddEvent(backAction, ev2);
+		var ev3 = new InputEventKey();
+		ev3.Keycode = Key.D;
+		InputMap.ActionAddEvent(rightAction, ev3);
+	}
+
+
+	private static float roadWidthMain = 0.7f;
 	private static float roadWidth = 0.5f;
 
 
@@ -22,9 +50,13 @@ public partial class Main : Node3D
 	private Color lineColor = Colors.Yellow;
 	private StandardMaterial3D roadMaterial;
 	private StandardMaterial3D intersectionMaterial;
+
+	private Camera3D camera;
 	private async Task testAsync()
 	{
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+		addInputActions();
 
 		var roadTexture = await RoadTextureGenerator.generateAsync(this, asphaltColor, lineColor, new Vector2I(512, 512));
 		roadMaterial = new StandardMaterial3D();
@@ -35,37 +67,66 @@ public partial class Main : Node3D
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-		var camera = new Camera3D();
+		camera = new Camera3D();
 
 		AddChild(camera);
 		camera.Position = Vector3.Up * 7;
 		camera.Basis = Basis.Identity.Rotated(Vector3.Right, Mathf.DegToRad(-90));
 
-		// List<Vector3> points = [Vector3.Zero, new Vector3(2, 0, 0), new Vector3(2, 0, 1), new Vector3(2, 0, 2), new Vector3(0, 0, 2)];
+		// test4wayJunction();
 
-		// foreach (var idx in Enumerable.Range(0, curve.PointCount))
-		// {
-		// 	var pos = curve.GetPointPosition(idx);
-		// 	var inPos = curve.GetPointIn(idx);
-		// 	var outPos = curve.GetPointOut(idx);
-		// 	DebugDraw3D.DrawSphere(pos, 0.1f, null, 1000);
-		// 	DebugDraw3D.DrawLine(pos, pos + inPos, Colors.Green, 1000);
-		// 	DebugDraw3D.DrawLine(pos, pos + outPos, Colors.Red, 1000);
-		// }
+		// addTestRoad ([new Vector3(-2, 0, 0), new Vector3(-1, 0, 0)]);
+		var seed = 1532414109;
+		// seed = System.Environment.TickCount;
+		GD.Print(seed);
+		var random = new Random(seed);
+		
+		
+		var network = RoadNetworkGenerator.generate(random, Vector3.Zero, roadWidthMain, roadWidth);
 
-		// addTestRoad([Vector3.Zero, new Vector3(2, 0, 0), new Vector3(2, 0, 1), new Vector3(2, 0, 2), new Vector3(0, 0, 2)]);
-		// addTestRoad([new Vector3(-1, 0, -3), new Vector3(-1, 0, -5), new Vector3(-4, 0, -5)]);
+		GD.Print($"Road pieces: {network.roadPieces.Count}");
+		GD.Print($"Road intersections: {network.roadIntersections.Count}");
 
+		var roadPieceToCurve = new Dictionary<RoadNetworkGenerator.RoadPiece, Curve3D>();
+		foreach (var piece in network.roadPieces)
+		{
+			DebugDraw3D.DrawPointPath(piece.curvePoints.ToArray(), 
+				DebugDraw3D.PointType.TypeSphere, 
+				RoadNetworkGenerator.roadRadiusFromWidth(piece.width) * 0.1f, piece.debugColor, piece.debugColor, 1000);
+
+			var (curve, mesh) = addTestRoad(piece.curvePoints, piece.width);
+			roadPieceToCurve[piece] = curve;
+		}
+
+		foreach (var intersection in network.roadIntersections)
+		{
+			DebugDraw3D.DrawSphere(intersection.position, intersection.radius * 0.1f, Colors.RebeccaPurple, 1000);
+
+			var intersectionInfo = new RoadBuilder.Intersection();
+			foreach (var junc in intersection.roadJunctions)
+			{
+				var off = junc.isStart ? RoadBuilder.Junction.Offset.Start : RoadBuilder.Junction.Offset.End;
+				intersectionInfo.addJunction(roadPieceToCurve[junc.roadPiece], off, junc.roadPiece.width);
+			}
+			addIntersection(intersectionInfo);
+			
+		}
+
+	}
+
+	private void test4wayJunction()
+	{
 		var nearIntrval = 0.5f;
 		var farIntrval = 2;
 
-		var (curveA, meshA) = addTestRoad ([new Vector3(-farIntrval, 0, 0), new Vector3(-nearIntrval, 0, 0)]);
-		var (curveB, meshB) = addTestRoad ([new Vector3(0, 0, -farIntrval), new Vector3(0, 0, -nearIntrval)]);
+		var (curveA, meshA) = addTestRoad([new Vector3(-farIntrval, 0, 0), new Vector3(-nearIntrval, 0, 0)], roadWidth);
+		var (curveB, meshB) = addTestRoad([new Vector3(0, 0, -farIntrval), new Vector3(0, 0, -nearIntrval)], roadWidth);
 
 		// addTestRoad ([new Vector3(farIntrval, 0, 0), new Vector3(nearIntrval, 0, 0)]);
-		var (curveC, meshC) = addTestRoad ([new Vector3(nearIntrval, 0, 0), new Vector3(farIntrval, 0, 0)]);
 
-		var (curveD, meshD) = addTestRoad ([new Vector3(0, 0, farIntrval), new Vector3(0, 0, nearIntrval)]);
+		var (curveC, meshC) = addTestRoad([new Vector3(nearIntrval, 0, 0), new Vector3(farIntrval, 0, 0)], roadWidth);
+
+		var (curveD, meshD) = addTestRoad([new Vector3(0, 0, farIntrval), new Vector3(0, 0, nearIntrval)], roadWidth);
 
 		var intersection = new RoadBuilder.Intersection();
 		intersection.addJunction(curveC, RoadBuilder.Junction.Offset.Start, roadWidth);
@@ -73,24 +134,27 @@ public partial class Main : Node3D
 		intersection.addJunction(curveD, RoadBuilder.Junction.Offset.End, roadWidth);
 		intersection.addJunction(curveB, RoadBuilder.Junction.Offset.End, roadWidth);
 
+		addIntersection(intersection);
+	}
+
+	private void addIntersection(RoadBuilder.Intersection intersection)
+	{
 		var intersectionMesh = RoadBuilder.buildIntersectionMesh(intersection);
 		var meshInstance = new MeshInstance3D();
 		meshInstance.Mesh = intersectionMesh;
 		meshInstance.MaterialOverride = intersectionMaterial;
-		
-		AddChild(meshInstance);
 
-		// addTestRoad ([new Vector3(-2, 0, 0), new Vector3(-1, 0, 0)]);
+		AddChild(meshInstance);
 	}
 
-	private (Curve3D, Mesh) addTestRoad(List<Vector3> points)
+	private (Curve3D, Mesh) addTestRoad(List<Vector3> points, float width)
 	{
 		var curve = createCurve(points);
 
 		// DebugDraw3D.DrawSphere(curve.GetPointPosition(0), 0.1f, Colors.Green, 1000);
 		// DebugDraw3D.DrawSphere(curve.GetPointPosition(curve.PointCount-1), 0.1f, Colors.Red, 1000);
 		var meshInstance = new MeshInstance3D();
-		var mesh = RoadBuilder.buildRoadMesh(curve, roadWidth);
+		var mesh = RoadBuilder.buildRoadMesh(curve, width, 6);
 
 		meshInstance.Mesh = mesh;
 		meshInstance.MaterialOverride = roadMaterial;
@@ -153,6 +217,20 @@ public partial class Main : Node3D
 		}
 
 		return curve;
+	}
+
+	private float cameraSpeed = 10;
+	public override void _PhysicsProcess(double delta)
+	{
+		if (camera == null)
+		{
+			return;
+		}
+		var dir = Input.GetVector(leftAction, rightAction, forwardAction, backAction);
+		DebugDraw2D.SetText("dir", dir.ToString());
+
+		camera.GlobalPosition += cameraSpeed * new Vector3(dir.X, 0, dir.Y) * (float)delta;
+
 	}
 
 

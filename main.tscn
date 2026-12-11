@@ -2,15 +2,5 @@
 
 [ext_resource type="Script" uid="uid://ddniw3husfiis" path="res://Main.cs" id="1_ig7tw"]
 
-[sub_resource type="Curve3D" id="Curve3D_ig7tw"]
-_data = {
-"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -0.215, 0, -0.98, -0.34478307, 3.33786e-06, -0.17813641, 0.34478307, -3.33786e-06, 0.17813641, 1.206735, 1.9073486e-06, -0.6694505, 0.18963313, -4.7683716e-06, -0.16089737, -0.18963313, 4.7683716e-06, 0.16089737, 2.1778684, 2.861023e-06, 0.9050511, 0, 0, 0, 0, 0, 0, 0.85046136, 4.7683716e-07, 1.5314045),
-"tilts": PackedFloat32Array(0, 0, 0, 0)
-}
-point_count = 4
-
 [node name="Main" type="Node3D" unique_id=327541628]
 script = ExtResource("1_ig7tw")
-
-[node name="Path3D" type="Path3D" parent="." unique_id=139814523]
-curve = SubResource("Curve3D_ig7tw")
