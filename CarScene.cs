@@ -16,19 +16,14 @@ public partial class CarScene: Node3D
 	{
 		public MeshInstance3D meshInstance;
 		public Node3D parentNode;
-		public float springStrength = 100;
-		public float springDamping = 2;
-		public float restDistance = 0.5f;
-		public float wheelRadius = 0.4f;
-		public float overExtend = 0.2f;
 
+		public WheelParameters parameters;
 
 		public bool isMotor = false;
 		public bool isSteer = false;
-
-		public float ztraction = 0.05f;
-		public float zbrakeTraction = 0.25f;
 		public bool isBraking;
+
+		public float suspensionForce;
 
 		
 	}
@@ -45,27 +40,86 @@ public partial class CarScene: Node3D
 		public float length = 3f; 
 		public float width = 1.5f; 
 		public float height = 1.0f; 
-		public float wheelRadius = 0.4f; 
 		public float mass = 50; 
-		public float springStrength = 5000; 
 		public float dampingRatio = 0.2f;
 
-		public float restDistance = 0.5f;
+		public float acceleration = 600;
+		public float deceleration = 200;
+		public float maxSpeed = 60;
 
+		public float tireTurnSpeed = 2;
+		public float tireMaxTurnDegrees = 35;
+
+		public Curve acellCurve;
 		public CarParameters()
 		{
+			createDefaultCurve();
+		}
+
+		public void createDefaultCurve()
+		{
+			acellCurve = new Curve();
+			acellCurve.AddPoint(new Vector2(0, 0.3f));
+			acellCurve.AddPoint(new Vector2(0.3f, 0.9f));
+			acellCurve.AddPoint(new Vector2(0.6f, 0.8f));
+			acellCurve.AddPoint(new Vector2(1.0f, 0.1f));
 		}
 	}
 
-	private Curve acellCurve;
+	public class WheelParameters
+	{
+		public float dampingRatio = 0.2f;
+		public float springStrength = 5000;
+		public float restDistance = 0.5f;
+		public float wheelRadius = 0.4f;
+		public float overExtend = 0.2f;
+		public float ztraction = 0.05f;
+		public float zbrakeTraction = 0.25f;
+		public float springDamping;
+		public Curve gripCurve;
 
-	public CarScene(Node3D parent, Transform3D transform, CarParameters carParameters, uint staticPhysicsLayer, uint rbPhysicsLayer)
+		public WheelParameters createDefaultGripCurveBackWheels()
+		{
+			gripCurve = new Curve();
+			gripCurve.AddPoint(new Vector2(0, 0.85f));
+			gripCurve.AddPoint(new Vector2(0.25f, 0.7f));
+			gripCurve.AddPoint(new Vector2(1.0f, 0.0f));
+
+			return this;
+		}
+
+		public WheelParameters createDefaultGripCurveFrontWheels()
+		{
+			gripCurve = new Curve();
+			gripCurve.AddPoint(new Vector2(0, 1.0f));
+			gripCurve.AddPoint(new Vector2(0.3f, 0.35f));
+			gripCurve.AddPoint(new Vector2(1.0f, 0.1f));
+
+			return this;
+		}
+		
+	}
+
+	private float getDampingFromDampingRatio(float dampingRatio, float springStrength, float mass)
+	{
+		return dampingRatio * 2 * Mathf.Sqrt(springStrength * mass);
+	}
+
+	private CarParameters carParameters;
+	public CarScene(Node3D parent, 
+		Transform3D transform, 
+		CarParameters carParameters, 
+		WheelParameters frontWheelParameters, 
+		WheelParameters backWheelParameters, 
+		uint staticPhysicsLayer, uint rbPhysicsLayer)
 	{
 		this.GlobalTransform = transform;
 		this.staticPhysicsLayer = staticPhysicsLayer;
 		this.rbPhysicsLayer = rbPhysicsLayer;
 		spaceState3D = parent.GetWorld3D().DirectSpaceState;
 		parent.AddChild(this);
+
+		this.carParameters = carParameters;
 
 		var body = new MeshInstance3D();
 		body.Mesh = new BoxMesh { Size = new Vector3(carParameters.width, carParameters.height, carParameters.length) };
@@ -101,22 +155,19 @@ public partial class CarScene: Node3D
 				raycastNode.Basis = Basis.Identity;
 				AddChild(raycastNode);
 
-				var overExtend = 0.2f;
+				var isFront = bf.Z > 0;
 
 				var wheel = new RaycastWheel
 				{
 					parentNode = raycastNode,
-
-					springDamping = carParameters.dampingRatio * 2 * Mathf.Sqrt(carParameters.springStrength * carParameters.mass),
-					springStrength = carParameters.springStrength,
-					restDistance = carParameters.restDistance,
-					wheelRadius = carParameters.wheelRadius,
-					overExtend = overExtend,
-					isMotor = bf.Z < 0,
-					isSteer = bf.Z > 0
+					parameters = isFront ? frontWheelParameters : backWheelParameters,
+					isMotor = !isFront,
+					isSteer = isFront
 				};
 
-				var wheelMesh = addWheelMesh(wheel.parentNode, wheel.wheelRadius, wheelHeight, wheel.restDistance);
+				wheel.parameters.springDamping = getDampingFromDampingRatio(wheel.parameters.dampingRatio, wheel.parameters.springStrength, carParameters.mass);
+
+				var wheelMesh = addWheelMesh(wheel.parentNode, wheel.parameters.wheelRadius, wheelHeight, wheel.parameters.restDistance);
 				wheel.meshInstance = wheelMesh;
 
 				raycastWheels.Add(wheel);
@@ -125,24 +176,12 @@ public partial class CarScene: Node3D
 					frontWheels.Add(wheel);
 				}
 
-				var particles = createSkidMarkParticles(wheel.wheelRadius);
+				var particles = createSkidMarkParticles(wheel.parameters.wheelRadius);
 				AddChild(particles);
 				skidMarksParticles.Add(particles);
 
 			}
 		}
-
-		acellCurve = new Curve();
-		acellCurve.AddPoint(new Vector2(0, 0.3f));
-		acellCurve.AddPoint(new Vector2(0.3f, 0.9f));
-		acellCurve.AddPoint(new Vector2(0.6f, 0.8f));
-		acellCurve.AddPoint(new Vector2(1.0f, 0.1f));
-
-		gripCurve = new Curve();
-		gripCurve.AddPoint(new Vector2(0, 1.0f));
-		gripCurve.AddPoint(new Vector2(0.3f, 0.35f));
-		gripCurve.AddPoint(new Vector2(1.0f, 0.1f));
-
 	}
 
 	private static MeshInstance3D addWheelMesh(Node3D parent, float wheelRadius, float wheelHeight, float restDistance)
@@ -205,37 +244,34 @@ public partial class CarScene: Node3D
 	private void doSingleWheelSuspension(Vector3 contact, Vector3 normal, RaycastWheel raycastWheel, float delta)
 	{
 		var raycastNode = raycastWheel.parentNode;
-		var raycastTargetLen = raycastWheel.restDistance + raycastWheel.wheelRadius + raycastWheel.overExtend;
 		var meshInstance = raycastWheel.meshInstance;
 		var globalTransform = raycastNode.GlobalTransform;
 
-		var currSpringLen = Mathf.Max(0, globalTransform.Origin.DistanceTo(contact) - raycastWheel.wheelRadius);
-		var offset = raycastWheel.restDistance - currSpringLen;
+		var currSpringLen = Mathf.Max(0, globalTransform.Origin.DistanceTo(contact) - raycastWheel.parameters.wheelRadius);
+		var offset = raycastWheel.parameters.restDistance - currSpringLen;
 
 		// meshInstance.Position = meshInstance.Position with {Y =  -currSpringLen};		
 		meshInstance.Position = meshInstance.Position with {Y  = Mathf.MoveToward(meshInstance.Position.Y, -currSpringLen, 5 * delta)};		
 
-		var springForce = raycastWheel.springStrength * offset;
+		var springForce = raycastWheel.parameters.springStrength * offset;
 
-		var worldVel = getRbPointVelocity(rb, contact);
+		var centerOfWheel = raycastWheel.meshInstance.GlobalPosition;
+		var worldVel = getRbPointVelocity(rb, centerOfWheel);
 		var relVel = globalTransform.Basis.Y.Dot(worldVel);
-		var springDampForce = relVel * raycastWheel.springDamping;
 
+		var springDampForce = relVel * raycastWheel.parameters.springDamping;
 
-		var forceVector = (springForce - springDampForce) * normal;
+		var suspensionForce = springForce - springDampForce; 
+
+		raycastWheel.suspensionForce = suspensionForce;
+
+		var forceVector = suspensionForce * normal;
 
 		contact = raycastWheel.meshInstance.GlobalPosition;
 		var forcePosOffset = contact - rb.GlobalPosition;
 		rb.ApplyForce(forceVector, forcePosOffset);
 		DebugDraw3D.DrawLine(contact, contact + forceVector/rb.Mass, Colors.Red);
 	}
-
-	private float acceleration = 600;
-	private float deceleration = 200;
-	private float maxSpeed = 60;
-
-	private float tireTurnSpeed = 2;
-	private float tireMaxTurnDegrees = 35;
 
 	private float motorInput = 0;
 	private bool handBrake = false;
@@ -259,15 +295,15 @@ public partial class CarScene: Node3D
 		var contact = raycastWheel.meshInstance.GlobalPosition;
 		var raycastNode = raycastWheel.parentNode;
 		var forwardDir = raycastNode.GlobalBasis.Z;
-		var vel = forwardDir.Dot(rb.LinearVelocity);
-		raycastWheel.meshInstance.RotateX((-vel * delta) / raycastWheel.wheelRadius);
+		var speed = forwardDir.Dot(rb.LinearVelocity);
+		raycastWheel.meshInstance.RotateX((-speed * delta) / raycastWheel.parameters.wheelRadius);
 
-		var speedRatio = vel/maxSpeed;
+		var speedRatio = speed/carParameters.maxSpeed;
 		DebugDraw2D.SetText("speedration", speedRatio.ToString());
 
-		var acellK = acellCurve.SampleBaked(speedRatio);
+		var acellK = carParameters.acellCurve.SampleBaked(speedRatio);
 
-		var forceVector = forwardDir * acceleration * motorInput * acellK;
+		var forceVector = forwardDir * carParameters.acceleration * motorInput * acellK;
 		var forcePos = contact - rb.GlobalPosition;
 
 		var isMotorOn = Mathf.Abs(motorInput) > 0;
@@ -283,9 +319,6 @@ public partial class CarScene: Node3D
 		}
 
 	}
-
-	private Curve gripCurve;
-
 	private void doSingleWheelTraction(RaycastWheel raycastWheel, Vector3 contactPosint, GpuParticles3D particles)
 	{
 		var steerSideDir = raycastWheel.parentNode.GlobalBasis.X;
@@ -296,7 +329,7 @@ public partial class CarScene: Node3D
 
 		var tireVelLen = tireVel.Length();
 		var gripFactor = tireVelLen > 0 ? Mathf.Abs(steeringXvel/tireVelLen) : 0;
-		var xTraction = gripCurve.SampleBaked(gripFactor);
+		var xTraction = raycastWheel.parameters.gripCurve.SampleBaked(gripFactor);
 
 		particles.GlobalPosition = contactPosint + Vector3.Up * 0.01f;
 		particles.LookAt(particles.GlobalPosition - rb.GlobalBasis.Z);
@@ -323,15 +356,29 @@ public partial class CarScene: Node3D
 		var gravity = 9.8f;
 		var xForce = - steerSideDir * steeringXvel * xTraction * rb.Mass * gravity/ raycastWheels.Count;
 
-		var fvel = -raycastWheel.parentNode.GlobalBasis.Z.Dot(tireVel);
-		var zfriction = raycastWheel.ztraction;
+		var fspeed = -raycastWheel.parentNode.GlobalBasis.Z.Dot(tireVel);
+		var zfriction = raycastWheel.parameters.ztraction;
+
+		if (Mathf.Abs(fspeed) < 0.01f)
+		{
+			zfriction = 2.0f;
+		}
 
 		if (raycastWheel.isBraking)
 		{
-			zfriction = raycastWheel.zbrakeTraction;
+			zfriction = raycastWheel.parameters.zbrakeTraction;
 		}
 
-		var zforce = rb.GlobalBasis.Z * fvel * zfriction * rb.Mass * gravity/ raycastWheels.Count;
+		var zforce = rb.GlobalBasis.Z * fspeed * zfriction * rb.Mass * gravity/ raycastWheels.Count;
+
+		if (Mathf.Abs(fspeed) < 0.1f)
+		{
+			var susp = raycastWheel.parentNode.GlobalBasis.Y * raycastWheel.suspensionForce;
+			zforce.Z -= susp.Z * rb.GlobalBasis.Y.Dot(Vector3.Up);
+			xForce.X -= susp.X * rb.GlobalBasis.Y.Dot(Vector3.Up);
+
+		}
+
 
 		var forcePos = raycastWheel.meshInstance.GlobalPosition - rb.GlobalPosition;
 		rb.ApplyForce(xForce, forcePos);
@@ -346,7 +393,7 @@ public partial class CarScene: Node3D
 	private PhysicsUtils.Queries.RaycastCollisionResult3D getWheelRaycastRes(RaycastWheel raycastWheel)
 	{
 		var raycastNode = raycastWheel.parentNode;
-		var raycastTargetLen = raycastWheel.restDistance + raycastWheel.wheelRadius + raycastWheel.overExtend;
+		var raycastTargetLen = raycastWheel.parameters.restDistance + raycastWheel.parameters.wheelRadius + raycastWheel.parameters.overExtend;
 
 		var globalTransform = raycastNode.GlobalTransform;
 		var from = globalTransform.Origin;
@@ -374,10 +421,10 @@ public partial class CarScene: Node3D
 
 	private void steeringRotation(float delta)
 	{
-		var steerInput = turnInput * tireTurnSpeed * delta;
+		var steerInput = turnInput * carParameters.tireTurnSpeed * delta;
 
-		var maxAng = Mathf.DegToRad(tireMaxTurnDegrees);
-		var minAng = - Mathf.DegToRad(tireMaxTurnDegrees);
+		var maxAng = Mathf.DegToRad(carParameters.tireMaxTurnDegrees);
+		var minAng = - Mathf.DegToRad(carParameters.tireMaxTurnDegrees);
 		foreach (var wheel in raycastWheels.Where((x) => x.isSteer))
 		{
 			if (Math.Abs(steerInput) > 0)
@@ -388,7 +435,7 @@ public partial class CarScene: Node3D
 			else
 			{
 				wheel.parentNode.Rotation = wheel.parentNode.Rotation with { 
-					Y = Mathf.MoveToward(wheel.parentNode.Rotation.Y, 0, tireTurnSpeed * delta)}; 				
+					Y = Mathf.MoveToward(wheel.parentNode.Rotation.Y, 0, carParameters.tireTurnSpeed * delta)}; 				
 			}
 		}
 

@@ -58,7 +58,7 @@ public partial class Main : Node3D
 		evSpace.Keycode = Key.Space;
 
 		var evShift = new InputEventKey();
-		evSpace.Keycode = Key.Shift;
+		evShift.Keycode = Key.Shift;
 
 		InputMap.ActionAddEvent(rightAction, evD);
 
@@ -177,8 +177,12 @@ public partial class Main : Node3D
 		groundPlane.CreateTrimeshCollision();
 
 		var carParameters = new CarScene.CarParameters();
+		var frontWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveFrontWheels();
+		var backWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveBackWheels();
+
 		var spawnTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
-		playerCarScene = new CarScene(this, spawnTransform, carParameters, staticLayer, rbLayer);
+		playerCarScene = new CarScene(this, spawnTransform, 
+			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
 
 		foreach (var child in GenericUtils.NodeUtilities.FindChildren(playerCarScene, (x) => x is MeshInstance3D))
 		{
