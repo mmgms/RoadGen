@@ -23,7 +23,6 @@ public partial class CarScene: Node3D
 		public bool isSteer = false;
 		public bool isBraking;
 
-		public float suspensionForce;
 
 		
 	}
@@ -51,12 +50,14 @@ public partial class CarScene: Node3D
 		public float tireMaxTurnDegrees = 35;
 
 		public Curve acellCurve;
+		public Curve tireTurnCurveDegrees;
 		public CarParameters()
 		{
-			createDefaultCurve();
+			createDefaultAcellCurve();
+			createDefaultTireTurnCurve();
 		}
 
-		public void createDefaultCurve()
+		public void createDefaultAcellCurve()
 		{
 			acellCurve = new Curve();
 			acellCurve.AddPoint(new Vector2(0, 0.3f));
@@ -64,17 +65,27 @@ public partial class CarScene: Node3D
 			acellCurve.AddPoint(new Vector2(0.6f, 0.8f));
 			acellCurve.AddPoint(new Vector2(1.0f, 0.1f));
 		}
+		public void createDefaultTireTurnCurve()
+		{
+			tireTurnCurveDegrees = new Curve();
+			tireTurnCurveDegrees.MaxValue = 45;
+			tireTurnCurveDegrees.MaxDomain = 30;
+			tireTurnCurveDegrees.AddPoint(new Vector2(0, 45.0f));
+			tireTurnCurveDegrees.AddPoint(new Vector2(20, 20f));
+		}
 	}
 
 	public class WheelParameters
 	{
 		public float dampingRatio = 0.2f;
 		public float springStrength = 5000;
+		public float maxSpringForce = 500;
 		public float restDistance = 0.5f;
 		public float wheelRadius = 0.4f;
 		public float overExtend = 0.2f;
 		public float ztraction = 0.05f;
 		public float zbrakeTraction = 0.25f;
+		public float slipExitThreshold = 0.2f;
 		public float springDamping;
 		public Curve gripCurve;
 
@@ -106,6 +117,8 @@ public partial class CarScene: Node3D
 	}
 
 	private CarParameters carParameters;
+
+	private float forwardSpeed;
 	public CarScene(Node3D parent, 
 		Transform3D transform, 
 		CarParameters carParameters, 
@@ -238,42 +251,12 @@ public partial class CarScene: Node3D
 
 	private Vector3 getRbPointVelocity(RigidBody3D rb, Vector3 point)
 	{
-		return rb.LinearVelocity + rb.AngularVelocity.Cross(point - rb.GlobalPosition);
+		return rb.LinearVelocity + rb.AngularVelocity.Cross(point - rb.ToGlobal(rb.CenterOfMass));
 	}
 
-	private void doSingleWheelSuspension(Vector3 contact, Vector3 normal, RaycastWheel raycastWheel, float delta)
-	{
-		var raycastNode = raycastWheel.parentNode;
-		var meshInstance = raycastWheel.meshInstance;
-		var globalTransform = raycastNode.GlobalTransform;
-
-		var currSpringLen = Mathf.Max(0, globalTransform.Origin.DistanceTo(contact) - raycastWheel.parameters.wheelRadius);
-		var offset = raycastWheel.parameters.restDistance - currSpringLen;
-
-		// meshInstance.Position = meshInstance.Position with {Y =  -currSpringLen};		
-		meshInstance.Position = meshInstance.Position with {Y  = Mathf.MoveToward(meshInstance.Position.Y, -currSpringLen, 5 * delta)};		
-
-		var springForce = raycastWheel.parameters.springStrength * offset;
-
-		var centerOfWheel = raycastWheel.meshInstance.GlobalPosition;
-		var worldVel = getRbPointVelocity(rb, centerOfWheel);
-		var relVel = globalTransform.Basis.Y.Dot(worldVel);
-
-		var springDampForce = relVel * raycastWheel.parameters.springDamping;
-
-		var suspensionForce = springForce - springDampForce; 
-
-		raycastWheel.suspensionForce = suspensionForce;
-
-		var forceVector = suspensionForce * normal;
-
-		contact = raycastWheel.meshInstance.GlobalPosition;
-		var forcePosOffset = contact - rb.GlobalPosition;
-		rb.ApplyForce(forceVector, forcePosOffset);
-		DebugDraw3D.DrawLine(contact, contact + forceVector/rb.Mass, Colors.Red);
-	}
 
 	private float motorInput = 0;
+	private float targetMotorInput = 0;
 	private bool handBrake = false;
 	private bool isSlipping = true;
 
@@ -288,106 +271,7 @@ public partial class CarScene: Node3D
 
 	public void setMotorInput(float val)
 	{
-		motorInput = val;
-	}
-	private void doSingleWheelAcceleration(RaycastWheel raycastWheel, float delta)
-	{
-		var contact = raycastWheel.meshInstance.GlobalPosition;
-		var raycastNode = raycastWheel.parentNode;
-		var forwardDir = raycastNode.GlobalBasis.Z;
-		var speed = forwardDir.Dot(rb.LinearVelocity);
-		raycastWheel.meshInstance.RotateX((-speed * delta) / raycastWheel.parameters.wheelRadius);
-
-		var speedRatio = speed/carParameters.maxSpeed;
-		DebugDraw2D.SetText("speedration", speedRatio.ToString());
-
-		var acellK = carParameters.acellCurve.SampleBaked(speedRatio);
-
-		var forceVector = forwardDir * carParameters.acceleration * motorInput * acellK;
-		var forcePos = contact - rb.GlobalPosition;
-
-		var isMotorOn = Mathf.Abs(motorInput) > 0;
-
-		if (isMotorOn)
-		{
-			if (raycastWheel.isMotor)
-			{
-				
-				rb.ApplyForce(forceVector, forcePos);
-				DebugDraw3D.DrawLine(contact, contact + forceVector/rb.Mass, Colors.Blue);
-			}
-		}
-
-	}
-	private void doSingleWheelTraction(RaycastWheel raycastWheel, Vector3 contactPosint, GpuParticles3D particles)
-	{
-		var steerSideDir = raycastWheel.parentNode.GlobalBasis.X;
-		DebugDraw3D.DrawLine(raycastWheel.parentNode.GlobalPosition, raycastWheel.parentNode.GlobalPosition +  raycastWheel.parentNode.GlobalBasis.X, Colors.DarkRed);
-		
-		var tireVel = getRbPointVelocity(rb, raycastWheel.meshInstance.GlobalPosition);
-		var steeringXvel = steerSideDir.Dot(tireVel);
-
-		var tireVelLen = tireVel.Length();
-		var gripFactor = tireVelLen > 0 ? Mathf.Abs(steeringXvel/tireVelLen) : 0;
-		var xTraction = raycastWheel.parameters.gripCurve.SampleBaked(gripFactor);
-
-		particles.GlobalPosition = contactPosint + Vector3.Up * 0.01f;
-		particles.LookAt(particles.GlobalPosition - rb.GlobalBasis.Z);
-
-		if (!handBrake && gripFactor < 0.2f)
-		{
-			isSlipping = false;
-			particles.Emitting = false;
-		}
-
-		if (handBrake)
-		{
-			xTraction = 0.01f;
-			if (!particles.Emitting)
-			{
-				particles.Emitting = true;
-			}
-		}
-		else if (isSlipping)
-		{
-			xTraction = 0.1f;
-
-		}
-		var gravity = 9.8f;
-		var xForce = - steerSideDir * steeringXvel * xTraction * rb.Mass * gravity/ raycastWheels.Count;
-
-		var fspeed = -raycastWheel.parentNode.GlobalBasis.Z.Dot(tireVel);
-		var zfriction = raycastWheel.parameters.ztraction;
-
-		if (Mathf.Abs(fspeed) < 0.01f)
-		{
-			zfriction = 2.0f;
-		}
-
-		if (raycastWheel.isBraking)
-		{
-			zfriction = raycastWheel.parameters.zbrakeTraction;
-		}
-
-		var zforce = rb.GlobalBasis.Z * fspeed * zfriction * rb.Mass * gravity/ raycastWheels.Count;
-
-		if (Mathf.Abs(fspeed) < 0.1f)
-		{
-			var susp = raycastWheel.parentNode.GlobalBasis.Y * raycastWheel.suspensionForce;
-			zforce.Z -= susp.Z * rb.GlobalBasis.Y.Dot(Vector3.Up);
-			xForce.X -= susp.X * rb.GlobalBasis.Y.Dot(Vector3.Up);
-
-		}
-
-
-		var forcePos = raycastWheel.meshInstance.GlobalPosition - rb.GlobalPosition;
-		rb.ApplyForce(xForce, forcePos);
-		rb.ApplyForce(zforce, forcePos);
-		// if (!xForce.IsZeroApprox() && !zforce.IsZeroApprox())
-		// {			
-		// 	DebugDraw3D.DrawLine(raycastWheel.parentNode.GlobalPosition, raycastWheel.parentNode.GlobalPosition +  xForce/rb.Mass, Colors.YellowGreen);
-		// 	DebugDraw3D.DrawLine(raycastWheel.parentNode.GlobalPosition, raycastWheel.parentNode.GlobalPosition +  zforce/rb.Mass, Colors.PowderBlue);
-		// }
+		targetMotorInput = val;
 	}
 
 	private PhysicsUtils.Queries.RaycastCollisionResult3D getWheelRaycastRes(RaycastWheel raycastWheel)
@@ -421,16 +305,25 @@ public partial class CarScene: Node3D
 
 	private void steeringRotation(float delta)
 	{
-		var steerInput = turnInput * carParameters.tireTurnSpeed * delta;
 
+		if (carParameters.tireTurnCurveDegrees != null)
+		{
+			carParameters.tireMaxTurnDegrees = carParameters.tireTurnCurveDegrees.SampleBaked(forwardSpeed);
+		}
 		var maxAng = Mathf.DegToRad(carParameters.tireMaxTurnDegrees);
 		var minAng = - Mathf.DegToRad(carParameters.tireMaxTurnDegrees);
+
+		if (isSlipping)
+		{
+			carParameters.tireMaxTurnDegrees = carParameters.tireTurnCurveDegrees.SampleBaked(0);
+		}
 		foreach (var wheel in raycastWheels.Where((x) => x.isSteer))
 		{
-			if (Math.Abs(steerInput) > 0)
+
+			if (Math.Abs(turnInput) > 0)
 			{
 				wheel.parentNode.Rotation = wheel.parentNode.Rotation with { 
-					Y = Mathf.Clamp(wheel.parentNode.Rotation.Y + steerInput, minAng, maxAng)}; 
+					Y = Mathf.Clamp(wheel.parentNode.Rotation.Y + turnInput * carParameters.tireTurnSpeed * delta, minAng, maxAng)}; 
 			}
 			else
 			{
@@ -441,8 +334,11 @@ public partial class CarScene: Node3D
 
 	}
 
+	private float motorInputAcelleration = 2.0f;
 	public void process(float delta)
 	{
+		forwardSpeed = GlobalBasis.Z.Dot(rb.LinearVelocity);
+		motorInput = Mathf.MoveToward(motorInput, targetMotorInput, delta * motorInputAcelleration);
 		steeringRotation(delta);
 		DebugDraw2D.SetText("speed", rb.LinearVelocity.Length().ToString());
 
@@ -458,9 +354,11 @@ public partial class CarScene: Node3D
 			grounded = true;
 
 			var contact = res.Position;
-			doSingleWheelSuspension(contact, res.Normal, wheel, delta);
-			doSingleWheelAcceleration(wheel, delta);
-			doSingleWheelTraction(wheel, contact, skidMarksParticles[i]);
+
+			applywheelForces(wheel, contact, res.Normal, delta, skidMarksParticles[i]);
+			// doSingleWheelSuspension(contact, res.Normal, wheel, delta);
+			// doSingleWheelAcceleration(wheel, delta);
+			// doSingleWheelTraction(wheel, contact, skidMarksParticles[i]);
 			i += 1;
 
 		}
@@ -476,4 +374,128 @@ public partial class CarScene: Node3D
 			rb.CenterOfMass = Vector3.Down * centerOfMassOffset;
 		}
 	}
+
+	private void applywheelForces(RaycastWheel raycastWheel, Vector3 contact, Vector3 normal, float delta, GpuParticles3D particles)
+	{
+		var raycastNode = raycastWheel.parentNode;
+		var meshInstance = raycastWheel.meshInstance;
+		var globalTransform = raycastNode.GlobalTransform;
+		var forwardDir = raycastNode.GlobalBasis.Z;
+
+		// suspension
+		var currSpringLen = Mathf.Max(0, globalTransform.Origin.DistanceTo(contact) - raycastWheel.parameters.wheelRadius);
+		var offset = raycastWheel.parameters.restDistance - currSpringLen;
+
+		meshInstance.Position = meshInstance.Position with {Y  = Mathf.MoveToward(meshInstance.Position.Y, -currSpringLen, 5 * delta)};		
+
+		var springForce = raycastWheel.parameters.springStrength * offset;
+
+		var centerOfWheel = raycastWheel.meshInstance.GlobalPosition;
+		var worldVel = getRbPointVelocity(rb, centerOfWheel);
+		var relVel = globalTransform.Basis.Y.Dot(worldVel);
+
+		var springDampForce = relVel * raycastWheel.parameters.springDamping;
+
+		var suspensionForce = Mathf.Clamp(springForce - springDampForce, -raycastWheel.parameters.maxSpringForce, raycastWheel.parameters.maxSpringForce) ; 
+
+		var yForce = suspensionForce * normal;
+
+		//acell
+		var speed = forwardDir.Dot(rb.LinearVelocity);
+		raycastWheel.meshInstance.RotateX(-speed * delta / raycastWheel.parameters.wheelRadius);
+
+		var speedRatio = speed/carParameters.maxSpeed;
+
+		var acellK = carParameters.acellCurve.SampleBaked(speedRatio);
+
+		var accellForce = forwardDir * carParameters.acceleration * motorInput * acellK;
+		var forcePos = centerOfWheel - rb.GlobalPosition;
+
+		var isMotorOn = Mathf.Abs(motorInput) > 0;
+
+		if (isMotorOn)
+		{
+			if (raycastWheel.isMotor)
+			{
+				
+				rb.ApplyForce(accellForce, forcePos);
+				DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel + accellForce/rb.Mass, Colors.RebeccaPurple);
+			}
+		}
+
+		//steer
+		var steerSideDir = raycastNode.GlobalBasis.X;
+		
+		var tireVel = getRbPointVelocity(rb, centerOfWheel);
+		var steeringXvel = steerSideDir.Dot(tireVel);
+
+		var tireVelLen = tireVel.Length();
+		var gripFactor = tireVelLen > 0 ? Mathf.Abs(steeringXvel/tireVelLen) : 0;
+		if (Mathf.Abs(speed) < 0.2)
+		{
+			gripFactor = 0;
+		}
+		var xTraction = raycastWheel.parameters.gripCurve.SampleBaked(gripFactor);
+
+		particles.GlobalPosition = contact + Vector3.Up * 0.01f;
+		particles.LookAt(particles.GlobalPosition - rb.GlobalBasis.Z);
+
+		if (!handBrake && gripFactor < raycastWheel.parameters.slipExitThreshold)
+		{
+			isSlipping = false;
+			particles.Emitting = false;
+		}
+
+		if (handBrake)
+		{
+			xTraction = 0.01f;
+			if (!particles.Emitting)
+			{
+				particles.Emitting = true;
+			}
+		}
+		else if (isSlipping)
+		{
+			xTraction = 0.1f;
+		}
+
+		var gravity = 9.8f;
+		var xForce = - steerSideDir * steeringXvel * xTraction * rb.Mass * gravity/ raycastWheels.Count;
+
+		//friction
+		var fspeed = - raycastNode.GlobalBasis.Z.Dot(tireVel);
+		var zfriction = raycastWheel.parameters.ztraction;
+
+		if (Mathf.Abs(fspeed) < 0.1f)
+		{
+			zfriction = 2.0f;
+		}
+
+		if (raycastWheel.isBraking)
+		{
+			zfriction = raycastWheel.parameters.zbrakeTraction;
+		}
+
+		var zForce = rb.GlobalBasis.Z * fspeed * zfriction * rb.Mass * gravity/ raycastWheels.Count;
+
+		if (Mathf.Abs(fspeed) < 0.1f)
+		{
+			DebugDraw2D.SetText("counter slip on slopes", true.ToString());
+			var susp = raycastNode.GlobalBasis.Y * suspensionForce;
+			zForce.Z -= susp.Z * GlobalBasis.Y.Dot(Vector3.Up);
+			xForce.X -= susp.X * GlobalBasis.Y.Dot(Vector3.Up);
+			DebugDraw3D.DrawLine(rb.GlobalPosition, rb.GlobalPosition + susp, Colors.Bisque);
+		}
+
+		rb.ApplyForce(yForce, forcePos);
+		rb.ApplyForce(xForce, forcePos);
+		rb.ApplyForce(zForce, forcePos);
+
+		DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel +  xForce/rb.Mass, Colors.Red);
+		DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel +  yForce/rb.Mass, Colors.Green);
+		DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel +  zForce/rb.Mass, Colors.Blue);
+
+
+	}
+	
 }

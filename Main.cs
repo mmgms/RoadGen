@@ -68,13 +68,13 @@ public partial class Main : Node3D
 		InputMap.ActionAddEvent(turnLeft, evA);
 		InputMap.ActionAddEvent(turnRight, evD);
 
-		InputMap.ActionAddEvent(handbrackeAction, evSpace);
-		InputMap.ActionAddEvent(brackeAction, evShift);
+		InputMap.ActionAddEvent(handbrackeAction, evShift);
+		InputMap.ActionAddEvent(brackeAction, evSpace);
 	}
 
 
-	private static float roadWidthMain = 7f;
-	private static float roadWidth = 5f;
+	private static float roadWidthMain = 20f;
+	private static float roadWidth = 20f;
 
 	private static int pointsPerUnitLength = 1;
 
@@ -101,7 +101,7 @@ public partial class Main : Node3D
 
 		addInputActions();
 
-		var roadTexture = await RoadTextureGenerator.generateAsync(this, asphaltColor, lineColor, new Vector2I(512, 512));
+		var roadTexture = await RoadTextureGenerator.generateAsync(this, asphaltColor, lineColor, new Vector2I(512, 512), linePerc: 0.02f, lineOffsetPerc: 0.02f);
 		roadMaterial = new StandardMaterial3D();
 		roadMaterial.AlbedoTexture = roadTexture;
 
@@ -127,13 +127,15 @@ public partial class Main : Node3D
 		GD.Print(seed);
 		var random = new Random(seed);
 		
-		
-		var network = RoadNetworkGenerator.generate(random, Vector3.Zero, roadWidthMain, roadWidth);
+		var networkSize = 1000;
+		var networkBounds = new Aabb(new Vector3(- networkSize/2, -0.5f, -networkSize/2), new Vector3(networkSize, 1, networkSize));		
+		var network = RoadNetworkGenerator.generate(random, Vector3.Zero, networkBounds, roadWidthMain, roadWidth);
 
 		GD.Print($"Road pieces: {network.roadPieces.Count}");
 		GD.Print($"Road intersections: {network.roadIntersections.Count}");
 
 		var roadPieceToCurve = new Dictionary<RoadNetworkGenerator.RoadPiece, Curve3D>();
+
 		foreach (var piece in network.roadPieces)
 		{
 			DebugDraw3D.DrawPointPath(piece.curvePoints.ToArray(), 
@@ -164,13 +166,13 @@ public partial class Main : Node3D
 		}
 
 		var groundPlane = new MeshInstance3D();
-		groundPlane.Position = Vector3.Down * 0.1f;
+		groundPlane.Position = Vector3.Down * 0.05f;
 		groundPlane.Mesh = new PlaneMesh
 		{
 			Orientation = PlaneMesh.OrientationEnum.Y,
-			Size = new Vector2(500, 500),
-			SubdivideDepth = 10,
-			SubdivideWidth = 10
+			Size = new Vector2(networkSize, networkSize),
+			SubdivideDepth = networkSize/10,
+			SubdivideWidth = networkSize/10
 		};
 
 		AddChild(groundPlane);
@@ -203,6 +205,14 @@ public partial class Main : Node3D
 
 		carFollowCamera = carCameraController.camera;
 		carFollowCamera.MakeCurrent();
+
+		var allMapCamera = new Camera3D();
+		AddChild(allMapCamera);
+
+		allMapCamera.Translate(Vector3.Up * networkSize/2);
+		allMapCamera.RotateX(-Mathf.DegToRad(90));
+		allMapCamera.MakeCurrent();
+
 	}
 
 	private void test4wayJunction()
@@ -311,7 +321,7 @@ public partial class Main : Node3D
 	}
 
 	private float cameraSpeed = 10;
-	private float cameraYoffset = 30;
+	private float cameraYoffset = 300;
 	private Vector2 cameraXZoffset = new Vector2(10, 10);
 	public void process(float delta)
 	{

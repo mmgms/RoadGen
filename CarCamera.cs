@@ -12,7 +12,7 @@ public class CarCameraController
 	public Node3D pivot;
 	private Node3D target;
 
-	public CarCameraController(Node3D target, float cameraSensibility = 0.001f)
+	public CarCameraController(Node3D target, float cameraSensibility = 0.002f)
 	{
 		this.cameraSensibility = cameraSensibility;
 		camera = new Camera3D();

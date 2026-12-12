@@ -50,7 +50,7 @@ public static class RoadNetworkGenerator
 		public List<RoadIntersection> roadIntersections = [];
 	}
 
-	public static RoadNetwork generate(Random random, Vector3 startingPosition, float mainRoadWidth = 0.7f, float sideRoadWidth = 0.5f, int numOfSteps = 50)
+	public static RoadNetwork generate(Random random, Vector3 startingPosition, Aabb bounds, float mainRoadWidth = 0.7f, float sideRoadWidth = 0.5f, int numOfSteps = 50)
 	{
 		var network = new RoadNetwork();
 		var nodes = new Stack<GenNode>();
@@ -91,7 +91,7 @@ public static class RoadNetworkGenerator
 				var numOfBranches = random.NextSingle() < probOf3Branches ? 3 : 2;
 				var currRad = roadRadiusFromWidth(curr.currentRoadPiece.width);
 
-				var intersectionPoint = findRandomPlacedPoint(placedPoints, curr.currentRoadPiece.centers.Last(), currRad, currRad, random);
+				var intersectionPoint = findRandomPlacedPoint(placedPoints, bounds, curr.currentRoadPiece.centers.Last(),  currRad, currRad, random);
 				if (intersectionPoint == null)
 				{
 					network.roadPieces.Add(curr.currentRoadPiece);
@@ -104,7 +104,7 @@ public static class RoadNetworkGenerator
 					radius = currRad
 				});
 
-				var nextPointOnCurrRoad = findRandomPlacedPoint(placedPoints, intersectionPoint.Value, currRad, currRad, random);
+				var nextPointOnCurrRoad = findRandomPlacedPoint(placedPoints, bounds, intersectionPoint.Value, currRad, currRad, random);
 				if (nextPointOnCurrRoad == null)
 				{
 					network.roadPieces.Add(curr.currentRoadPiece);
@@ -155,7 +155,7 @@ public static class RoadNetworkGenerator
 				foreach (var bIdx in Enumerable.Range(0, numOfBranches-1))
 				{
 					var sideRoadRad = roadRadiusFromWidth(sideRoadWidth);
-					var nextPointOnSideRoad = findRandomPlacedPoint(placedPoints, intersectionPoint.Value, currRad, sideRoadRad, random);
+					var nextPointOnSideRoad = findRandomPlacedPoint(placedPoints, bounds, intersectionPoint.Value, currRad, sideRoadRad, random);
 					if (nextPointOnSideRoad != null)
 					{
 						var nextSideRoadPiece = new RoadPiece
@@ -192,7 +192,7 @@ public static class RoadNetworkGenerator
 			{
 				var lastCenter = curr.currentRoadPiece.centers.Last();
 				var currRad = roadRadiusFromWidth(curr.currentRoadPiece.width);
-				var nextPoint = findRandomPlacedPoint(placedPoints, lastCenter, currRad, currRad, random);
+				var nextPoint = findRandomPlacedPoint(placedPoints, bounds, lastCenter, currRad, currRad, random);
 				if (nextPoint != null)
 				{
 					curr.currentRoadPiece.centers.Add(nextPoint.Value);
@@ -237,13 +237,17 @@ public static class RoadNetworkGenerator
 		return true;
 	}
 
-	private static Vector3? findRandomPlacedPoint(List<GenPoint> placedPoints, Vector3 from, float fromRad, float toRad, Random random, int angles = 10)
+	private static Vector3? findRandomPlacedPoint(List<GenPoint> placedPoints, Aabb bounds, Vector3 from, float fromRad, float toRad, Random random, int angles = 10)
 	{
 		var dist = fromRad + toRad;
 		foreach (var info in SpawnUtilities2D.GetCircleSpawnInfo(angles, Vector2.Zero, dist, random.NextSingle() * 360))
 		{
 			var offset = info.Position;
 			var nextPoint = from + new Vector3(offset.X, 0, offset.Y);
+			if (!bounds.HasPoint(nextPoint))
+			{
+				continue;
+			}
 			if(canPlacePoint(placedPoints, nextPoint, toRad))
 			{
 				return nextPoint;
