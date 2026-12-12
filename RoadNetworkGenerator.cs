@@ -9,6 +9,7 @@ public static class RoadNetworkGenerator
 	public class RoadPiece
 	{
 		public List<Vector3> centers;
+		public Vector3 intersectionCenter;
 		public List<Vector3> curvePoints;
 		public float width;
 		public Color debugColor;
@@ -41,7 +42,7 @@ public static class RoadNetworkGenerator
 
 	public static float roadRadiusFromWidth(float width)
 	{
-		return 1.5f * width;
+		return 0.7f * width;
 	}
 
 	public class RoadNetwork
@@ -60,6 +61,7 @@ public static class RoadNetworkGenerator
 			currentRoadPiece = new RoadPiece
 			{
 				width = mainRoadWidth,
+				intersectionCenter = startingPosition,
 				centers = [startingPosition],
 				curvePoints = [startingPosition, startingPosition],
 				debugColor = GenericUtils.Colors.GetRandomColor(random)
@@ -68,15 +70,11 @@ public static class RoadNetworkGenerator
 
 		var placedPoints = new List<GenPoint>();
 
-		var probOfBranching = 0.05f;
+		var probOfBranching = 0.2f;
 
 		var currStep = 0;
 		while (nodes.Count > 0 && currStep < numOfSteps)
 		{
-			// if (currStep == 3)
-			// {
-			// 	break;
-			// }
 			var curr = nodes.Pop();
 
 			placedPoints.Add(new GenPoint
@@ -91,7 +89,18 @@ public static class RoadNetworkGenerator
 				var numOfBranches = random.NextSingle() < probOf3Branches ? 3 : 2;
 				var currRad = roadRadiusFromWidth(curr.currentRoadPiece.width);
 
-				var intersectionPoint = findRandomPlacedPoint(placedPoints, bounds, curr.currentRoadPiece.centers.Last(),  currRad, currRad, random);
+				Vector3? prevCenter = null;
+				if (curr.currentRoadPiece.centers.Count-2 >= 0)
+				{
+				 	prevCenter = curr.currentRoadPiece.centers[curr.currentRoadPiece.centers.Count-2];
+				}
+				else
+				{
+					prevCenter = curr.currentRoadPiece.intersectionCenter;
+				}
+
+				var lastPoint = curr.currentRoadPiece.centers.Last();
+				var intersectionPoint = findRandomPlacedPoint(placedPoints, bounds, prevCenter, lastPoint,  currRad, currRad, random);
 				if (intersectionPoint == null)
 				{
 					network.roadPieces.Add(curr.currentRoadPiece);
@@ -104,7 +113,7 @@ public static class RoadNetworkGenerator
 					radius = currRad
 				});
 
-				var nextPointOnCurrRoad = findRandomPlacedPoint(placedPoints, bounds, intersectionPoint.Value, currRad, currRad, random);
+				var nextPointOnCurrRoad = findRandomPlacedPoint(placedPoints, bounds, lastPoint, intersectionPoint.Value, currRad, currRad, random);
 				if (nextPointOnCurrRoad == null)
 				{
 					network.roadPieces.Add(curr.currentRoadPiece);
@@ -118,6 +127,7 @@ public static class RoadNetworkGenerator
 				{
 					centers = [nextPointOnCurrRoad.Value],
 					curvePoints = [(intersectionPoint.Value + nextPointOnCurrRoad.Value)/2, nextPointOnCurrRoad.Value],
+					intersectionCenter = intersectionPoint.Value,
 					width = curr.currentRoadPiece.width,
 					debugColor = GenericUtils.Colors.GetRandomColor(random)
 				};
@@ -155,7 +165,7 @@ public static class RoadNetworkGenerator
 				foreach (var bIdx in Enumerable.Range(0, numOfBranches-1))
 				{
 					var sideRoadRad = roadRadiusFromWidth(sideRoadWidth);
-					var nextPointOnSideRoad = findRandomPlacedPoint(placedPoints, bounds, intersectionPoint.Value, currRad, sideRoadRad, random);
+					var nextPointOnSideRoad = findRandomPlacedPoint(placedPoints, bounds, null, intersectionPoint.Value, currRad, sideRoadRad, random);
 					if (nextPointOnSideRoad != null)
 					{
 						var nextSideRoadPiece = new RoadPiece
@@ -163,6 +173,7 @@ public static class RoadNetworkGenerator
 							centers = [nextPointOnSideRoad.Value],
 							curvePoints = [intersectionPoint.Value + intersectionPoint.Value.DirectionTo(nextPointOnSideRoad.Value) * currRad, nextPointOnSideRoad.Value],
 							width = sideRoadWidth,
+							intersectionCenter = intersectionPoint.Value,
 							debugColor = GenericUtils.Colors.GetRandomColor(random)
 						};
 
@@ -190,9 +201,19 @@ public static class RoadNetworkGenerator
 			}
 			else
 			{
+				Vector3? prevCenter = null;
+				if (curr.currentRoadPiece.centers.Count-2 >= 0)
+				{
+				 	prevCenter = curr.currentRoadPiece.centers[curr.currentRoadPiece.centers.Count-2];
+				}
+				else
+				{
+					prevCenter = curr.currentRoadPiece.intersectionCenter;
+				}
+
 				var lastCenter = curr.currentRoadPiece.centers.Last();
 				var currRad = roadRadiusFromWidth(curr.currentRoadPiece.width);
-				var nextPoint = findRandomPlacedPoint(placedPoints, bounds, lastCenter, currRad, currRad, random);
+				var nextPoint = findRandomPlacedPoint(placedPoints, bounds, prevCenter, lastCenter, currRad, currRad, random);
 				if (nextPoint != null)
 				{
 					curr.currentRoadPiece.centers.Add(nextPoint.Value);
@@ -221,6 +242,8 @@ public static class RoadNetworkGenerator
 			network.roadPieces.Add(node.currentRoadPiece);
 		}
 
+		
+
 		return network;
 
 	}
@@ -237,13 +260,26 @@ public static class RoadNetworkGenerator
 		return true;
 	}
 
-	private static Vector3? findRandomPlacedPoint(List<GenPoint> placedPoints, Aabb bounds, Vector3 from, float fromRad, float toRad, Random random, int angles = 10)
+	private static Vector3? findRandomPlacedPoint(List<GenPoint> placedPoints, Aabb bounds, Vector3? prev, Vector3 from, float fromRad, float toRad, 
+		Random random, float maxdegDeviation = 20, int count = 10)
 	{
 		var dist = fromRad + toRad;
-		foreach (var info in SpawnUtilities2D.GetCircleSpawnInfo(angles, Vector2.Zero, dist, random.NextSingle() * 360))
+		var positions = new List<Vector3>();
+		if (prev == null)
 		{
-			var offset = info.Position;
-			var nextPoint = from + new Vector3(offset.X, 0, offset.Y);
+			positions = SpawnUtilities2D.GetCircleSpawnInfo(count, Vector2.Zero, dist, random.NextSingle() * 360)
+							.Select((x) => from + new Vector3(x.Position.X, 0, x.Position.Y)).ToList();
+		}
+		else
+		{
+			var dir = from - prev.Value;
+			positions = SpawnUtilities2D.GetArcSpawnInfo(count, Vector2.Zero, dist, new Vector2(dir.X, dir.Z), maxdegDeviation)
+							.Select((x) => from + new Vector3(x.Position.X, 0, x.Position.Y)).ToList();
+			GenericUtils.ListUtils.Shuffle(random, positions);
+		}
+		foreach (var pos in positions)
+		{
+			var nextPoint = pos;
 			if (!bounds.HasPoint(nextPoint))
 			{
 				continue;
