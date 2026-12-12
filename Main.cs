@@ -18,6 +18,7 @@ public partial class Main : Node3D
 	private String leftAction = "left";
 	private String rightAction = "right";
 	private String handbrackeAction = "handbrake";
+	private String brackeAction = "brake";
 	public override void _Ready()
 	{
 		Engine.MaxFps = 60;
@@ -40,6 +41,7 @@ public partial class Main : Node3D
 		InputMap.AddAction(turnLeft);
 
 		InputMap.AddAction(handbrackeAction);
+		InputMap.AddAction(brackeAction);
 
 		var evW = new InputEventKey();
 		evW.Keycode = Key.W;
@@ -55,6 +57,9 @@ public partial class Main : Node3D
 		var evSpace = new InputEventKey();
 		evSpace.Keycode = Key.Space;
 
+		var evShift = new InputEventKey();
+		evSpace.Keycode = Key.Shift;
+
 		InputMap.ActionAddEvent(rightAction, evD);
 
 		InputMap.ActionAddEvent(accelerateAction, evW);
@@ -64,6 +69,7 @@ public partial class Main : Node3D
 		InputMap.ActionAddEvent(turnRight, evD);
 
 		InputMap.ActionAddEvent(handbrackeAction, evSpace);
+		InputMap.ActionAddEvent(brackeAction, evShift);
 	}
 
 
@@ -80,7 +86,10 @@ public partial class Main : Node3D
 	private StandardMaterial3D intersectionMaterial;
 	private StandardMaterial3D carMaterial;
 
-	private Camera3D camera;
+	private Camera3D topDownCamera;
+	private Camera3D carFollowCamera;
+
+	private CarCameraController carCameraController;
 
 	private CarScene playerCarScene;
 
@@ -104,11 +113,11 @@ public partial class Main : Node3D
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-		camera = new Camera3D();
+		topDownCamera = new Camera3D();
 
-		AddChild(camera);
-		camera.Position = Vector3.Up * 120;
-		camera.Basis = Basis.Identity.Rotated(Vector3.Right, Mathf.DegToRad(-90));
+		AddChild(topDownCamera);
+		topDownCamera.Position = Vector3.Up * 120;
+		topDownCamera.Basis = Basis.Identity.Rotated(Vector3.Right, Mathf.DegToRad(-90));
 
 		// test4wayJunction();
 
@@ -186,9 +195,10 @@ public partial class Main : Node3D
 		rampMesh.MaterialOverride = carMaterial;
 		rampMesh.CreateConvexCollision();
 	
+		carCameraController = new CarCameraController(playerCarScene);
 
-
-
+		carFollowCamera = carCameraController.camera;
+		carFollowCamera.MakeCurrent();
 	}
 
 	private void test4wayJunction()
@@ -301,10 +311,12 @@ public partial class Main : Node3D
 	private Vector2 cameraXZoffset = new Vector2(10, 10);
 	public void process(float delta)
 	{
-		if (camera == null)
+		if (topDownCamera == null)
 		{
 			return;
 		}
+
+		carCameraController.process(delta);
 		// var dir = Input.GetVector(leftAction, rightAction, forwardAction, backAction);
 		// DebugDraw2D.SetText("dir", dir.ToString());
 		var carAccellInput = Input.GetAxis(decelerateAction, accelerateAction);
@@ -312,18 +324,30 @@ public partial class Main : Node3D
 		playerCarScene.setMotorInput(carAccellInput);
 		playerCarScene.setTurnInput(turnInput);
 		playerCarScene.setHandBrake(Input.IsActionPressed(handbrackeAction));
+		playerCarScene.setBrake(Input.IsActionPressed(brackeAction));
 
 		playerCarScene.process(delta);
-		camera.GlobalPosition = new Vector3(
+		topDownCamera.GlobalPosition = new Vector3(
 			playerCarScene.GlobalPosition.X + cameraXZoffset.X, 
 			playerCarScene.GlobalPosition.Y + 
 			cameraYoffset, playerCarScene.GlobalPosition.Z + cameraXZoffset.Y);
-		camera.LookAt(playerCarScene.GlobalPosition);
+		topDownCamera.LookAt(playerCarScene.GlobalPosition);
 	}
 	public override void _PhysicsProcess(double delta)
 	{
 		process((float)delta);
 	}
+
+	public override void _UnhandledInput(InputEvent e)
+	{
+		if (carCameraController == null)
+		{
+			return;
+		}
+
+		carCameraController.handleInput(e);
+	}
+
 
 
 
