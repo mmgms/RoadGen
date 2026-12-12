@@ -76,7 +76,7 @@ public partial class Main : Node3D
 	private static float roadWidthMain = 20f;
 	private static float roadWidth = 20f;
 
-	private static int pointsPerUnitLength = 1;
+	private static float pointsPerUnitLength = 0.5f;
 
 
 	private Color asphaltColor = Colors.Gray;
