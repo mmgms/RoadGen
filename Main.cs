@@ -146,6 +146,16 @@ public partial class Main : Node3D
 			DebugDraw3D.DrawPointPath(piece.curvePoints.ToArray(), 
 				DebugDraw3D.PointType.TypeSphere, 
 				RoadNetworkGenerator.roadRadiusFromWidth(piece.width) * 0.1f, piece.debugColor, piece.debugColor, 1000);
+
+			if (piece.isEndConnected == false)
+			{
+				DebugDraw3D.DrawSphere(piece.centers.Last(), roadWidth, Colors.Red, 1000);
+			}
+
+			if (piece.isStartConnected == false)
+			{
+				DebugDraw3D.DrawSphere(piece.centers[0], roadWidth, Colors.Green, 1000);
+			}
 			// DebugDraw3D.DrawPointPath(piece.centers.ToArray(), 
 			// 	DebugDraw3D.PointType.TypeSphere, 
 			// 	RoadNetworkGenerator.roadRadiusFromWidth(piece.width), piece.debugColor, piece.debugColor, 1000);
@@ -203,7 +213,7 @@ public partial class Main : Node3D
 		var allMapCamera = new Camera3D();
 		AddChild(allMapCamera);
 
-		allMapCamera.Translate(Vector3.Up * networkSize * 0.9f);
+		allMapCamera.Translate(Vector3.Up * networkSize * 0.5f);
 		allMapCamera.RotateX(-Mathf.DegToRad(90));
 
 		var carParameters = new CarScene.CarParameters();
