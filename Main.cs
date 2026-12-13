@@ -23,7 +23,7 @@ public partial class Main : Node3D
 	{
 		Engine.MaxFps = 60;
 
-		_ = testAsync();
+		_ = testRoadNetwork();
 	}
 
 	private void addInputActions()
@@ -108,13 +108,18 @@ public partial class Main : Node3D
 
 	public int addRoadWaypoint(Vector3 position, Vector3 direction)
 	{
+		var id = roadWaypoints.Count;
+		if (id == 32)
+		{
+			
+		}
 		roadWaypoints.Add(new RoadWaypoint
 		{
-			id = roadWaypoints.Count,
+			id = id,
 			position = position,
 			direction = direction
 		});
-		return roadWaypoints.Count;
+		return id;
 	}
 
 	public void connectWaypoints(int from, int to)
@@ -130,7 +135,7 @@ public partial class Main : Node3D
 	}
 
 
-	private IEnumerable<RoadWaypoint> findInRadius(Vector3 to, float rad)
+	private IEnumerable<RoadWaypoint> findInRadius(Vector3 to, float rad=0.1f)
 	{
 		foreach (var point in roadWaypoints)
 		{
@@ -143,7 +148,7 @@ public partial class Main : Node3D
 	}
 
 
-	private async Task testAsync()
+	private async Task testRoadNetwork()
 	{
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
@@ -222,9 +227,12 @@ public partial class Main : Node3D
 		GD.Print($"Time To build waypoint network : {watch.Elapsed.TotalSeconds}");
 
 		var offs = Vector3.Up * 0.5f;
-		foreach (var waypoint in roadWaypoints)
+		foreach (var (id, neigh) in roadWaypointsGraph)
 		{
-			DebugDraw3D.DrawArrow(waypoint.position+offs, waypoint.position+offs + waypoint.direction, Colors.Red, 0.5f, false, 1000);
+			foreach (var n in neigh)
+			{
+				DebugDraw3D.DrawArrow(roadWaypoints[id].position, roadWaypoints[n].position, Colors.Red, 0.1f, true, 1000);
+			}
 		}
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -316,13 +324,26 @@ public partial class Main : Node3D
 		{
 			(child as MeshInstance3D).MaterialOverride = carMaterial;
 		}
-		carCameraController = new CarCameraController(playerCarScene);
+
+		var testAiScene = new Node3D();
+		testAiScene.Position = spawnTransform.Origin;
+		AddChild(testAiScene);
+		var aiMesh = new MeshInstance3D();
+		aiMesh.Mesh = new BoxMesh{Size = Vector3.One};
+		testAiScene.AddChild(aiMesh);
+
+		aiController = new CarAiController(testAiScene, (pos) => findInRadius(pos, 5).First().id, (x) => roadWaypointsGraph[x], (id) => roadWaypoints[id].position);
+
+
+		carCameraController = new CarCameraController(testAiScene);
 
 		carFollowCamera = carCameraController.camera;
 		carFollowCamera.MakeCurrent();
-
+		processAi = true;
 		// allMapCamera.MakeCurrent();
 	}
+	private bool processAi;
+	private CarAiController aiController;
 
 	public void buildRoadWaypointNetwork(RoadNetworkGenerator.RoadNetwork roadNetwork, Dictionary<RoadNetworkGenerator.RoadPiece, Curve3D> roadPieceToCurve)
 	{
@@ -369,7 +390,7 @@ public partial class Main : Node3D
 					= GenericUtils.CurveUtils.sampleRLPointAlongCurveWithTranform(curveA, juncA.roadPiece.width/2, offsetA);
 				
 				var pointA = juncA.isStart ? lpointA : rpointA;
-				var waypointA = findInRadius(pointA, 1).First();
+				var waypointA = findInRadius(pointA).First();
  
 				foreach (var juncB in intersection.roadJunctions)
 				{
@@ -385,7 +406,7 @@ public partial class Main : Node3D
 						= GenericUtils.CurveUtils.sampleRLPointAlongCurveWithTranform(curveB, juncB.roadPiece.width / 2, offsetB);
 
 					var pointB = juncB.isStart ? rpointB : lpointB;					
-					var waypointB = findInRadius(pointB, 1).First();
+					var waypointB = findInRadius(pointB).First();
 
 					var vecA = -transformA.Basis.Z;
 					var vecB = -transformB.Basis.Z;
@@ -594,6 +615,12 @@ public partial class Main : Node3D
 			playerCarScene.GlobalPosition.Y + 
 			cameraYoffset, playerCarScene.GlobalPosition.Z + cameraXZoffset.Y);
 		topDownCamera.LookAt(playerCarScene.GlobalPosition);
+
+		if (processAi)
+		{
+			
+			aiController.process(delta);
+		}
 	}
 	public override void _PhysicsProcess(double delta)
 	{
