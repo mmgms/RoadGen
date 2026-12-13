@@ -8,15 +8,10 @@ public static class RoadNetworkGenerator
 	
 	public class RoadPiece
 	{
-		public List<Vector3> centers;
-		public Vector3 intersectionCenter;
-		public List<Vector3> curvePoints;
+		public List<int> centerIds = [];
+		public List<Vector3> curvePoints = [];
 		public float width;
 		public Color debugColor;
-
-		public bool isStartConnected = true;
-		public bool isEndConnected;
-
 	}
 
 	public class RoadJunction
@@ -37,13 +32,18 @@ public static class RoadNetworkGenerator
 		public RoadPiece currentRoadPiece;
 	}
 
-	public struct GenPoint
+	public struct RoadPoint
 	{
+		public int parentId = -1;
+		public int id;
 		public Vector3 position;
 		public float radius;
+		public float roadWidth;
+		public bool isIntersection;
 
-		public RoadPiece roadPiece;
-		public RoadIntersection roadIntersection;
+		public RoadPoint()
+		{
+		}
 	}
 
 	public static float roadRadiusFromWidth(float width)
@@ -57,125 +57,96 @@ public static class RoadNetworkGenerator
 		public List<RoadIntersection> roadIntersections = [];
 	}
 
-	public static RoadNetwork generate(Random random, Vector3 startingPosition, Aabb bounds, float mainRoadWidth = 0.7f, float sideRoadWidth = 0.5f, int numOfSteps = 50)
+	public class GenerationResult
 	{
+		public RoadNetwork network;
+		public List<RoadPoint> points;
+		
+	}
+
+	public static GenerationResult generate(Random random, Vector3 startingPosition, Aabb bounds, float mainRoadWidth = 0.7f, float sideRoadWidth = 0.5f, int numOfSteps = 50)
+	{
+
 		var network = new RoadNetwork();
-		var nodes = new Stack<GenNode>();
+		var nodes = new Stack<int>();
+		var placedPoints = new List<RoadPoint>();
+		var pointsGraph = new Dictionary<int, List<int>>();
 
-		nodes.Push(new GenNode
+		var generationRes = new GenerationResult
 		{
-			currentRoadPiece = new RoadPiece
-			{
-				width = mainRoadWidth,
-				intersectionCenter = startingPosition,
-				centers = [startingPosition],
-				curvePoints = [startingPosition, startingPosition],
-				debugColor = GenericUtils.Colors.GetRandomColor(random),
-				isStartConnected = false
-			}
-		});
+			network = network,
+			points = placedPoints,
+		};
 
-		var placedPoints = new List<GenPoint>();
+		var startingPoint = new RoadPoint
+		{
+			id = 0,
+			position = startingPosition,
+			radius = roadRadiusFromWidth(mainRoadWidth),
+			roadWidth = mainRoadWidth
+		};
+
+		placedPoints.Add(startingPoint);
+
+		nodes.Push(0);
 
 		var probOfBranching = 0.2f;
 
 		var currStep = 0;
 		while (nodes.Count > 0 && currStep < numOfSteps)
 		{
-			var curr = nodes.Pop();
-
-			placedPoints.Add(new GenPoint
-			{
-				position = curr.currentRoadPiece.centers.Last(),
-				radius = roadRadiusFromWidth(curr.currentRoadPiece.width),
-				roadPiece = curr.currentRoadPiece
-			});
+			var currId = nodes.Pop();
+			var currPointToExpand = placedPoints[currId];
 
 			if (random.NextSingle() < probOfBranching)
 			{
 				var probOf3Branches = 0.1f;
 				var numOfBranches = random.NextSingle() < probOf3Branches ? 3 : 2;
-				var currRad = roadRadiusFromWidth(curr.currentRoadPiece.width);
 
 				Vector3? prevCenter = null;
-				if (curr.currentRoadPiece.centers.Count-2 >= 0)
+				if (currPointToExpand.parentId != -1)
 				{
-				 	prevCenter = curr.currentRoadPiece.centers[curr.currentRoadPiece.centers.Count-2];
-				}
-				else
-				{
-					prevCenter = curr.currentRoadPiece.intersectionCenter;
+				 	prevCenter = placedPoints[currPointToExpand.parentId].position;
 				}
 
-				var lastPoint = curr.currentRoadPiece.centers.Last();
+				var currRad = currPointToExpand.radius;
+				var lastPoint = currPointToExpand.position;
+
 				var intersectionPoint = findRandomPlacedPoint(placedPoints, bounds, prevCenter, lastPoint,  currRad, currRad, random);
 				if (intersectionPoint == null)
 				{
-					network.roadPieces.Add(curr.currentRoadPiece);
 					continue;
 				}
-
 
 				var nextPointOnCurrRoad = findRandomPlacedPoint(placedPoints, bounds, lastPoint, intersectionPoint.Value, currRad, currRad, random);
 				if (nextPointOnCurrRoad == null)
 				{
-					network.roadPieces.Add(curr.currentRoadPiece);
-					continue;
-					
+					continue;					
 				}
 
-				var intersection = new RoadIntersection();
-				placedPoints.Add(new GenPoint
+				var intersectionId = placedPoints.Count;
+				placedPoints.Add(new RoadPoint
 				{
+					parentId = currId,
+					id = intersectionId,
 					position = intersectionPoint.Value,
 					radius = currRad,
-					roadIntersection = intersection 
+					roadWidth = currPointToExpand.roadWidth,
+					isIntersection = true
 				});
 
-				curr.currentRoadPiece.isEndConnected = true;
-
-				curr.currentRoadPiece.curvePoints.Add((intersectionPoint.Value + curr.currentRoadPiece.centers.Last())/2);
-				network.roadPieces.Add(curr.currentRoadPiece);
-
-				var nextCurrRoadPiece = new RoadPiece
+				var nextPointOnMainRoadId = placedPoints.Count;
+				placedPoints.Add(new RoadPoint
 				{
-					centers = [nextPointOnCurrRoad.Value],
-					curvePoints = [(intersectionPoint.Value + nextPointOnCurrRoad.Value)/2, nextPointOnCurrRoad.Value],
-					intersectionCenter = intersectionPoint.Value,
-					width = curr.currentRoadPiece.width,
-					debugColor = GenericUtils.Colors.GetRandomColor(random),
-					isStartConnected = true
-				};
-
-				placedPoints.Add(new GenPoint
-				{
+					parentId = intersectionId,
+					id = nextPointOnMainRoadId,
 					position = nextPointOnCurrRoad.Value,
 					radius = currRad,
-					roadPiece = nextCurrRoadPiece
+					roadWidth = currPointToExpand.roadWidth
 				});
-
-				
-				nodes.Push(new GenNode
-				{
-					currentRoadPiece = nextCurrRoadPiece
-				});
-				
-				intersection.position = intersectionPoint.Value;
-				intersection.radius = currRad;
-
-				network.roadIntersections.Add(intersection); 
-
-				intersection.roadJunctions.Add(new RoadJunction
-				{
-					roadPiece = curr.currentRoadPiece,
-					isStart = false
-				});
-
-				intersection.roadJunctions.Add(new RoadJunction
-				{
-					roadPiece = nextCurrRoadPiece,
-					isStart = true
-				});
+				addPointGraphConnection(pointsGraph, currId, intersectionId);				
+				addPointGraphConnection(pointsGraph, intersectionId, nextPointOnMainRoadId);				
+				nodes.Push(nextPointOnMainRoadId);
 
 				foreach (var bIdx in Enumerable.Range(0, numOfBranches-1))
 				{
@@ -183,146 +154,285 @@ public static class RoadNetworkGenerator
 					var nextPointOnSideRoad = findRandomPlacedPoint(placedPoints, bounds, null, intersectionPoint.Value, currRad, sideRoadRad, random);
 					if (nextPointOnSideRoad != null)
 					{
-						var nextSideRoadPiece = new RoadPiece
+						var sideRoadId = placedPoints.Count;
+						placedPoints.Add(new RoadPoint
 						{
-							centers = [nextPointOnSideRoad.Value],
-							curvePoints = [intersectionPoint.Value + intersectionPoint.Value.DirectionTo(nextPointOnSideRoad.Value) * currRad, nextPointOnSideRoad.Value],
-							width = sideRoadWidth,
-							intersectionCenter = intersectionPoint.Value,
-							isStartConnected = true,
-
-							debugColor = GenericUtils.Colors.GetRandomColor(random)
-						};
-
-						placedPoints.Add(new GenPoint
-						{
+							parentId = intersectionId,
+							id = sideRoadId,
 							position = nextPointOnSideRoad.Value,
 							radius = sideRoadRad,
-							roadPiece = nextSideRoadPiece
+							roadWidth = sideRoadWidth
 						});
-
-						nodes.Push(new GenNode
-						{
-							currentRoadPiece = nextSideRoadPiece
-						});
-
-						intersection.roadJunctions.Add(new RoadJunction
-						{
-							roadPiece = nextSideRoadPiece,
-							isStart = true
-						});
-
-						
+						addPointGraphConnection(pointsGraph, intersectionId, sideRoadId);				
+						nodes.Push(sideRoadId);
 					}
-
 				}
 			}
 			else
 			{
 				Vector3? prevCenter = null;
-				if (curr.currentRoadPiece.centers.Count-2 >= 0)
+				if (currPointToExpand.parentId != -1)
 				{
-				 	prevCenter = curr.currentRoadPiece.centers[curr.currentRoadPiece.centers.Count-2];
-				}
-				else
-				{
-					prevCenter = curr.currentRoadPiece.intersectionCenter;
+					prevCenter = placedPoints[currPointToExpand.parentId].position;
 				}
 
-				var lastCenter = curr.currentRoadPiece.centers.Last();
-				var currRad = roadRadiusFromWidth(curr.currentRoadPiece.width);
+				var lastCenter = currPointToExpand.position;
+				var currRad = currPointToExpand.radius;
+
 				var nextPoint = findRandomPlacedPoint(placedPoints, bounds, prevCenter, lastCenter, currRad, currRad, random);
 				if (nextPoint != null)
 				{
-					curr.currentRoadPiece.centers.Add(nextPoint.Value);
-					curr.currentRoadPiece.curvePoints.Add((nextPoint.Value + lastCenter)/2);
-					curr.currentRoadPiece.curvePoints.Add(nextPoint.Value);
-
-					placedPoints.Add(new GenPoint
+					var nextId = placedPoints.Count;
+					placedPoints.Add(new RoadPoint
 					{
+						parentId = currId,
+						id = nextId,
 						position = nextPoint.Value,
 						radius = currRad,
-						roadPiece = curr.currentRoadPiece
+						roadWidth = currPointToExpand.roadWidth,
 					});
-					nodes.Push(curr);
-				}
-				else
-				{
-					network.roadPieces.Add(curr.currentRoadPiece);
-					continue;
+
+					addPointGraphConnection(pointsGraph, currId, nextId);
+
+					nodes.Push(nextId);
 				}
 			}
 
 			currStep += 1;
 		}
 
-		foreach (var node in nodes)
+		//add cycles
+		var extendAttempts = 5;
+		foreach (var id in Enumerable.Range(0, placedPoints.Count))
 		{
-			network.roadPieces.Add(node.currentRoadPiece);
-		}
-		
-		var extendSteps = 5;
-		foreach (var pieceToConnect in network.roadPieces.Where((x) => x.isEndConnected == false))
-		{
-			if (pieceToConnect == null)
-			{
-				break;
-			}
-			if (pieceToConnect.curvePoints.Count <= 1)
+			if (pointsGraph.ContainsKey(id))
 			{
 				continue;
 			}
 
-			var prev = pieceToConnect.curvePoints[pieceToConnect.curvePoints.Count -2];
-			var currPoint = pieceToConnect.curvePoints.Last();
-			var rad = roadRadiusFromWidth(pieceToConnect.width);
-			foreach (var i in Enumerable.Range(0, extendSteps))
+			var pointToExpand = placedPoints[id];
+			// DebugDraw3D.DrawSphere(pointToExpand.position, pointToExpand.radius, Colors.Blue, 1000);
+			var parentPoint = placedPoints[pointToExpand.parentId];
+			var dir = parentPoint.position.DirectionTo(pointToExpand.position);
+
+			var curr = pointToExpand.position;
+			var currId = pointToExpand.id;
+			var rad = pointToExpand.radius;
+			var width = pointToExpand.roadWidth;
+			foreach (var attempt in Enumerable.Range(0, extendAttempts))
 			{
-				var point = findRandomPlacedPoint(placedPoints, bounds, prev, currPoint, rad, rad, random, 0, 1);
-				if (point == null)
+				var nextPoint = findRandomPlacedPoint(placedPoints, bounds, parentPoint.position, curr, rad, rad, random, 0, 1); 
+				if (nextPoint != null)
 				{
-					var genPoint = findClosest(placedPoints, currPoint + prev.DirectionTo(currPoint) * 2 * rad, rad);
-					if(genPoint != null)
+					var nextId = placedPoints.Count;
+					placedPoints.Add(new RoadPoint
 					{
-						point = genPoint.Value.position;
-						pieceToConnect.centers.Add(point.Value);
-						pieceToConnect.curvePoints.Add((point.Value + currPoint) /2);
-						pieceToConnect.curvePoints.Add(point.Value);
+						parentId = currId,
+						id = nextId,
+						position = nextPoint.Value,
+						radius = rad,
+						roadWidth = width,
+					});
+					addPointGraphConnection(pointsGraph, currId, nextId);
+					curr = nextPoint.Value;
+					// DebugDraw3D.DrawSphere(nextPoint.Value, rad * 2, Colors.AliceBlue, 1000);
+					currId = nextId; 
+					continue;
+				}
+				else
+				{
+					var closestPoint = findClosestInRadius(placedPoints, curr + dir * 2 * rad, 2*rad, currId);
+					if (closestPoint != null)
+					{
+						// DebugDraw3D.DrawSphere(closestPoint.Value.position, rad * 1.5f, Colors.Red, 1000);
+						if (closestPoint.Value.id == currId)
+						{
+							break;
+						}
+						var intersectionId = findOneStepAwayIntersection(pointsGraph, placedPoints, closestPoint.Value);
+						var pointToconnectId = closestPoint.Value.id;
+						if (intersectionId != null)
+						{
+							pointToconnectId = intersectionId.Value;
+						}
+						placedPoints[pointToconnectId] = placedPoints[pointToconnectId] with {isIntersection = true}; 
+						addPointGraphConnection(pointsGraph, currId, pointToconnectId);
+
+						placedPoints.Add(new RoadPoint
+						{
+							id = placedPoints.Count,
+							position = (placedPoints[pointToconnectId].position + curr)/2,
+							radius = pointToExpand.radius
+							
+						});
 					}
 					break;
 				}
-				pieceToConnect.centers.Add(point.Value);
-				pieceToConnect.curvePoints.Add((point.Value + currPoint) /2);
-				pieceToConnect.curvePoints.Add(point.Value);
-
-				prev = currPoint;
-				currPoint = point.Value;
 			}
+		}
 
+		var intersections = placedPoints.Where((x) => x.isIntersection).ToList();
 
+		var intersectionIdToInfo = new Dictionary<int, RoadIntersection>();
+		foreach (var intersection in intersections)
+		{
+			var intersectionInfo = new RoadIntersection{position = intersection.position, radius = intersection.radius};
+			network.roadIntersections.Add(intersectionInfo);
+			intersectionIdToInfo[intersection.id] = intersectionInfo;
+		}
+
+		foreach (var intersection in intersections)
+		{
+			if (!pointsGraph.ContainsKey(intersection.id))
+			{
+				continue;
+			}
+			foreach (var childId in pointsGraph[intersection.id])
+			{
+				var roadPiece = new RoadPiece
+				{
+					width = placedPoints[childId].roadWidth,
+					debugColor = GenericUtils.Colors.GetRandomColor(random)
+				};
+				intersectionIdToInfo[intersection.id].roadJunctions.Add(new RoadJunction
+				{
+					roadPiece = roadPiece,
+					isStart = true
+				});
+				var currId = childId;
+				var pointLen = 0;
+				while (++pointLen < 100)
+				{
+					var currPoint = placedPoints[currId];
+					if (currPoint.isIntersection)
+					{
+						intersectionIdToInfo[currPoint.id].roadJunctions.Add(new RoadJunction
+						{
+							roadPiece = roadPiece,
+							isStart = false
+						});
+
+						break;
+					}
+
+					roadPiece.centerIds.Add(currId);
+					if (!pointsGraph.ContainsKey(currId))
+					{
+						break;
+					}
+					var nextId = pointsGraph[currId].First(); 
+					currId = nextId;
+				}
+				network.roadPieces.Add(roadPiece);
+
+			}
+		}
+
+		foreach (var roadPiece in network.roadPieces)
+		{
+			if (roadPiece.centerIds.Count ==0)
+			{
+				continue;	
+			}
+			var firstPoint = placedPoints[roadPiece.centerIds[0]];
+			var parentPoint = placedPoints[firstPoint.parentId];
+			roadPiece.curvePoints.Add((parentPoint.position + firstPoint.position)/2);
+
+			foreach (var i in Enumerable.Range(0, roadPiece.centerIds.Count))
+			{
+				var id = roadPiece.centerIds[i];
+				var point = placedPoints[id];
+				roadPiece.curvePoints.Add(point.position);
+
+				if ((i + 1) < roadPiece.centerIds.Count)
+				{
+					var next = placedPoints[roadPiece.centerIds[i + 1]];
+					roadPiece.curvePoints.Add((point.position + next.position)/2);
+				}
+			}
+			var lastPoint = placedPoints[roadPiece.centerIds.Last()];
+			if (pointsGraph.ContainsKey(lastPoint.id))
+			{
+				var childId = pointsGraph[lastPoint.id].First();
+				var childPoint = placedPoints[childId];
+				roadPiece.curvePoints.Add((lastPoint.position + childPoint.position)/2);
+			}
 		}
 
 
-		return network;
+		return generationRes;
 
 	}
-	private static GenPoint? findClosest(List<GenPoint> placedPoints, Vector3 to, float currRoadRad)
+
+	private static int? findOneStepAwayIntersection(Dictionary<int, List<int>> pointsGraph, List<RoadPoint> placedPoints, RoadPoint from)
 	{
-		foreach (var other in placedPoints)
+		var parentId = from.parentId;
+		if (parentId != -1)
 		{
-			if (other.position.DistanceTo(to) < other.radius + currRoadRad)
+			if (placedPoints[parentId].isIntersection)
 			{
-				return other;
+				return parentId;
+			}
+		}
+
+		if (!pointsGraph.ContainsKey(from.id))
+		{
+			return null;
+		}
+
+		foreach (var childId in pointsGraph[from.id])
+		{
+			if (placedPoints[childId].isIntersection)
+			{
+				return childId;
 			}
 		}
 
 		return null;
 	}
-	private static bool canPlacePoint(List<GenPoint> placedPoints, Vector3 nextPoint, float currRoadRad)
+
+	private static void addPointGraphConnection(Dictionary<int, List<int>> pointsGraph, int currId, int nextId)
+	{
+		if (currId == nextId)
+		{
+			
+		}
+		if (!pointsGraph.TryGetValue(currId, out List<int> value))
+		{
+			value = [];
+			pointsGraph[currId] = value;
+		}
+		value.Add(nextId);
+	}
+
+	private static RoadPoint? findClosestInRadius(List<RoadPoint> placedPoints, Vector3 to, float rad, int idToExclude)
+	{
+		var minDistance = float.PositiveInfinity;
+		RoadPoint? closest = null;
+		foreach (var other in placedPoints)
+		{
+			if (other.id == idToExclude)
+			{
+				continue;
+			}
+			var dist = other.position.DistanceTo(to); 
+			if (dist < rad)
+			{
+				if (dist < minDistance)
+				{
+					minDistance = dist;
+					closest = other;
+				}
+			}
+		}
+
+		return closest;
+	}
+	public static bool canPlacePoint(List<RoadPoint> placedPoints, Vector3 nextPoint, float radius)
 	{
 		foreach (var other in placedPoints)
 		{
-			if (other.position.DistanceTo(nextPoint) < other.radius + currRoadRad)
+			if (other.position.DistanceTo(nextPoint) < other.radius + radius)
 			{
 				return false;
 			}
@@ -331,7 +441,7 @@ public static class RoadNetworkGenerator
 		return true;
 	}
 
-	private static Vector3? findRandomPlacedPoint(List<GenPoint> placedPoints, Aabb bounds, Vector3? prev, Vector3 from, float fromRad, float toRad, 
+	private static Vector3? findRandomPlacedPoint(List<RoadPoint> placedPoints, Aabb bounds, Vector3? prev, Vector3 from, float fromRad, float toRad, 
 		Random random, float maxdegDeviation = 20, int count = 10)
 	{
 		var dist = fromRad + toRad;
@@ -343,8 +453,8 @@ public static class RoadNetworkGenerator
 		}
 		else
 		{
-			var dir = from - prev.Value;
-			positions = SpawnUtilities2D.GetArcSpawnInfo(count, Vector2.Zero, dist, new Vector2(dir.X, dir.Z), maxdegDeviation)
+			var dir = (from - prev.Value).Normalized();
+			positions = SpawnUtilities2D.GetArcSpawnInfo(count, Vector2.Zero, dist*1.01f, new Vector2(dir.X, dir.Z), maxdegDeviation)
 							.Select((x) => from + new Vector3(x.Position.X, 0, x.Position.Y)).ToList();
 			GenericUtils.ListUtils.Shuffle(random, positions);
 		}

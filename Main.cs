@@ -95,6 +95,11 @@ public partial class Main : Node3D
 
 	private uint staticLayer = 0b1;
 	private uint rbLayer = 0b100;
+
+	public class RoadWaypoint
+	{
+		
+	}
 	private async Task testAsync()
 	{
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -131,10 +136,12 @@ public partial class Main : Node3D
 		var networkBounds = new Aabb(new Vector3(- networkSize/2, -0.5f, -networkSize/2), new Vector3(networkSize, 1, networkSize));		
 
 		var startingPosition = new Vector3(networkBounds.Position.X, 0, networkBounds.Position.Z) + new Vector3(10, 0, 10) * 10; 
-		// startingPosition = Vector3.Zero;
-		var network = RoadNetworkGenerator.generate(random, 
+		startingPosition = Vector3.Zero;
+		var res = RoadNetworkGenerator.generate(random, 
 			startingPosition
 			, networkBounds, roadWidthMain, roadWidthMain * 0.85f, 500);
+
+		var network = res.network;
 
 		GD.Print($"Road pieces: {network.roadPieces.Count}");
 		GD.Print($"Road intersections: {network.roadIntersections.Count}");
@@ -143,25 +150,9 @@ public partial class Main : Node3D
 
 		foreach (var piece in network.roadPieces)
 		{
-			DebugDraw3D.DrawPointPath(piece.curvePoints.ToArray(), 
-				DebugDraw3D.PointType.TypeSphere, 
-				RoadNetworkGenerator.roadRadiusFromWidth(piece.width) * 0.1f, piece.debugColor, piece.debugColor, 1000);
-
-			if (piece.isEndConnected == false)
-			{
-				DebugDraw3D.DrawSphere(piece.centers.Last(), roadWidth, Colors.Red, 1000);
-			}
-
-			if (piece.isStartConnected == false)
-			{
-				DebugDraw3D.DrawSphere(piece.centers[0], roadWidth, Colors.Green, 1000);
-			}
-			// DebugDraw3D.DrawPointPath(piece.centers.ToArray(), 
+			// DebugDraw3D.DrawPointPath(piece.curvePoints.ToArray(), 
 			// 	DebugDraw3D.PointType.TypeSphere, 
-			// 	RoadNetworkGenerator.roadRadiusFromWidth(piece.width), piece.debugColor, piece.debugColor, 1000);
-			// DebugDraw3D.DrawPointPath(piece.centers.ToArray(), 
-			// 	DebugDraw3D.PointType.TypeSphere, 
-			// 	RoadNetworkGenerator.roadRadiusFromWidth(piece.width), Godot.Colors.Red, Godot.Colors.Red, 1000);
+			// 	RoadNetworkGenerator.roadRadiusFromWidth(piece.width) * 0.1f, piece.debugColor, piece.debugColor, 1000);
 
 			var (curve, mesh) = addTestRoad(piece.curvePoints, piece.width);
 			roadPieceToCurve[piece] = curve;
@@ -169,7 +160,7 @@ public partial class Main : Node3D
 
 		foreach (var intersection in network.roadIntersections)
 		{
-			DebugDraw3D.DrawSphere(intersection.position, intersection.radius * 0.1f, Colors.RebeccaPurple, 1000);
+			// DebugDraw3D.DrawSphere(intersection.position, intersection.radius * 0.1f, Colors.RebeccaPurple, 1000);
 
 			var intersectionInfo = new RoadBuilder.Intersection();
 			foreach (var junc in intersection.roadJunctions)
@@ -180,11 +171,15 @@ public partial class Main : Node3D
 			addIntersection(intersectionInfo);		
 		}
 
+		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
 		foreach (var child in GenericUtils.NodeUtilities.FindChildren(this, (x) => x is MeshInstance3D))
 		{
 			var meshInstance = child as MeshInstance3D;
 			meshInstance.CreateTrimeshCollision();
 		}
+
+		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
 		var groundPlane = new MeshInstance3D();
 		groundPlane.Position = Vector3.Down * 0.05f;
@@ -199,28 +194,65 @@ public partial class Main : Node3D
 		AddChild(groundPlane);
 		groundPlane.CreateTrimeshCollision();
 
+		var obstacleHeight = 12;
 
-		var ramp = GenericUtils.MeshGeneration.generateRamp(new Vector3I(7, 6, 3));
-		var rampMesh = new MeshInstance3D();
-		rampMesh.Mesh = ramp;
-		AddChild(rampMesh);
+		var obstacleRadius = 4;
+		var maxObstacleX = 80;
+		var maxObstacleZ = 80;
 
-		rampMesh.Position = Vector3.Zero + Vector3.Forward * 10 - Vector3.Up;
-		rampMesh.RotateY(Mathf.DegToRad(90));
-		rampMesh.MaterialOverride = carMaterial;
-		rampMesh.CreateConvexCollision();
+		var startPos = 	new Vector3(-(int)networkBounds.Size.X/2, 0, -(int)networkBounds.Size.Z/2);
+		var obsCount = 0;
+		var transforms = new List<Transform3D>();
+		var watch = new Stopwatch();
+		watch.Start();
+		foreach(var x in Enumerable.Range(0, maxObstacleX))
+		{
+			foreach(var z in Enumerable.Range(0, maxObstacleZ))
+			{
+				var testPos = startPos + new Vector3(x, 0, z) * networkBounds.Size/maxObstacleX;
+				var testRadius = obstacleRadius * 2;
+				if (RoadNetworkGenerator.canPlacePoint(res.points, testPos, testRadius))
+				{
+					var finalPos = testPos + MathUtils.Functions.RandomDirectionXZ(random) * random.NextSingle() * testRadius;
+					transforms.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, random.NextSingle() * 2 * Mathf.Pi), finalPos));
+					obsCount += 1;
+				}
+			}
+		}
+		watch.Stop();
+
+		GD.Print($"Time To create obstacle transforms: {watch.Elapsed.TotalSeconds}");
+		watch.Reset();
+		watch.Start();
+		foreach (var transform in transforms)
+		{
+			createObstacle(transform, obstacleRadius, obstacleHeight);
+		}
+		watch.Stop();
+		GD.Print($"Time To place obstacles: {watch.Elapsed.TotalSeconds}");
+		GD.Print($"Obstacle Count : {obsCount}");
+
+		// var ramp = GenericUtils.MeshGeneration.generateRamp(new Vector3I(7, 6, 3));
+		// var rampMesh = new MeshInstance3D();
+		// rampMesh.Mesh = ramp;
+		// AddChild(rampMesh);
+
+		// rampMesh.Position = Vector3.Zero + Vector3.Forward * 10 - Vector3.Up;
+		// rampMesh.RotateY(Mathf.DegToRad(90));
+		// rampMesh.MaterialOverride = carMaterial;
+		// rampMesh.CreateConvexCollision();
 	
 		var allMapCamera = new Camera3D();
 		AddChild(allMapCamera);
 
-		allMapCamera.Translate(Vector3.Up * networkSize * 0.5f);
+		allMapCamera.Translate(Vector3.Up * networkSize * 0.8f);
 		allMapCamera.RotateX(-Mathf.DegToRad(90));
 
 		var carParameters = new CarScene.CarParameters();
 		var frontWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveFrontWheels();
 		var backWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveBackWheels();
 
-		var spawnTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), Vector3.Up);
+		var spawnTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
 		playerCarScene = new CarScene(this, spawnTransform, 
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
 
@@ -232,7 +264,33 @@ public partial class Main : Node3D
 
 		carFollowCamera = carCameraController.camera;
 		carFollowCamera.MakeCurrent();
-		allMapCamera.MakeCurrent();
+
+		// allMapCamera.MakeCurrent();
+	}
+
+	private Node3D createObstacle(Transform3D transform, float size, float height)
+	{
+		var obstacle = new Node3D();
+		var mesh = new BoxMesh{Size = new Vector3{X=size, Y=height, Z=size}};
+		var meshInstance = new MeshInstance3D();
+		meshInstance.Mesh = mesh;
+		obstacle.AddChild(meshInstance);
+		AddChild(obstacle);
+		meshInstance.Position = Vector3.Up * height/2;
+
+		var staticBody = new StaticBody3D();
+		var collisionShape = new CollisionShape3D();
+		collisionShape.Shape = new BoxShape3D{Size = mesh.Size};
+		staticBody.AddChild(collisionShape);
+
+		meshInstance.AddChild(staticBody);
+
+		obstacle.Transform = transform;
+		meshInstance.MaterialOverride = new StandardMaterial3D
+		{
+			AlbedoColor = Colors.DarkGray
+		};
+		return obstacle;
 
 
 	}

@@ -187,7 +187,7 @@ public static class RoadBuilder
 		return arrMesh;
 	}
 	
-	public static Mesh buildRoadMesh(Curve3D curve3D, float width, float numOfPointsPerUnit = 4, float uvStretch = 4f)
+	public static Mesh buildRoadMesh(Curve3D curve3D, float width, float numOfPointsPerUnit = 4, float uvStretch = 32f)
 	{
 		var curveLen = curve3D.GetBakedLength();
 		var totalNumOfPoints = (int)MathF.Ceiling(curveLen * numOfPointsPerUnit);

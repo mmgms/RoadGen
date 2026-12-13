@@ -484,16 +484,16 @@ public partial class CarScene: Node3D
 			var susp = raycastNode.GlobalBasis.Y * suspensionForce;
 			zForce.Z -= susp.Z * GlobalBasis.Y.Dot(Vector3.Up);
 			xForce.X -= susp.X * GlobalBasis.Y.Dot(Vector3.Up);
-			DebugDraw3D.DrawLine(rb.GlobalPosition, rb.GlobalPosition + susp, Colors.Bisque);
+			// DebugDraw3D.DrawLine(rb.GlobalPosition, rb.GlobalPosition + susp, Colors.Bisque);
 		}
 
 		rb.ApplyForce(yForce, forcePos);
 		rb.ApplyForce(xForce, forcePos);
 		rb.ApplyForce(zForce, forcePos);
 
-		DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel +  xForce/rb.Mass, Colors.Red);
-		DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel +  yForce/rb.Mass, Colors.Green);
-		DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel +  zForce/rb.Mass, Colors.Blue);
+		// DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel +  xForce/rb.Mass, Colors.Red);
+		// DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel +  yForce/rb.Mass, Colors.Green);
+		// DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel +  zForce/rb.Mass, Colors.Blue);
 
 
 	}

@@ -14,10 +14,17 @@ public static class RoadTextureGenerator
 		var texture = new DrawableTexture2D();
 		texture.Setup(textureSize.X, textureSize.Y, DrawableTexture2D.DrawableFormat.Rgba8, roadColor);
 
-		var offset = (int)(textureSize.X * lineOffsetPerc);
-		var lineWidth = (int)(textureSize.X * linePerc);
+		var middleLineSpacingPerc = 0.3f;
+		var middleLineSpacing = (int)(textureSize.X * middleLineSpacingPerc);
+
+		var offset = (int)(textureSize.Y * lineOffsetPerc);
+		var lineWidth = (int)(textureSize.Y * linePerc);
 		var topLineRect = new Rect2I(new Vector2I(0, offset), new Vector2I(textureSize.X, lineWidth));
-		var bottomLineRect = new Rect2I(new Vector2I(0, (int)(textureSize.X - 2 * offset)), new Vector2I(textureSize.X, lineWidth));
+		var bottomLineRect = new Rect2I(new Vector2I(0, (int)(textureSize.Y - 2 * offset)), new Vector2I(textureSize.X, lineWidth));
+
+		var middleLineLength = textureSize.X - 2 * middleLineSpacing;
+		var middleLineRect1 = new Rect2I(new Vector2I((int)(middleLineSpacing * 0.5f), (int)(textureSize.Y/2 - lineWidth/2)), new Vector2I(middleLineLength, lineWidth));
+		var middleLineRect2 = new Rect2I(new Vector2I((int)(middleLineSpacing * 1.5f), (int)(textureSize.Y/2 - lineWidth/2)), new Vector2I(middleLineLength, lineWidth));
 
 		var lineColorTexture = new GradientTexture1D();
 		var gradient = new Gradient();
@@ -28,6 +35,8 @@ public static class RoadTextureGenerator
 		await node.GetTree().ToSignal(node.GetTree(), SceneTree.SignalName.ProcessFrame);
 
 		texture.BlitRect(topLineRect, lineColorTexture);
+		texture.BlitRect(middleLineRect1, lineColorTexture);
+		texture.BlitRect(middleLineRect2, lineColorTexture);
 		texture.BlitRect(bottomLineRect, lineColorTexture);
 
 		return texture;
