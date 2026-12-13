@@ -17,7 +17,7 @@ public static class RoadBuilder
 		public (Vector3, Vector3) getLRPoints()
 		{
 			var offsetF = offset == Offset.Start ? 0f : curve.GetBakedLength();
-			var (rpoint, lpoint) = sampleRLPointAlongCurve(curve, width, offsetF);
+			var (rpoint, lpoint) = GenericUtils.CurveUtils.sampleRLPointAlongCurve(curve, width, offsetF);
 			if (offset == Offset.Start)
 			{
 				return (lpoint, rpoint);
@@ -199,7 +199,7 @@ public static class RoadBuilder
 		foreach (var i in Enumerable.Range(0, totalNumOfPoints+1))
 		{
 			var offset = (float)i / numOfPointsPerUnit;
-			var (rpoint, lpoint) = sampleRLPointAlongCurve(curve3D, width, offset);
+			var (rpoint, lpoint) = GenericUtils.CurveUtils.sampleRLPointAlongCurve(curve3D, width, offset);
 			// DebugDraw3D.DrawSphere(rpoint, 0.1f, Colors.Red, 1000);
 			// DebugDraw3D.DrawSphere(lpoint, 0.1f, Colors.Green, 1000);
 
@@ -256,14 +256,4 @@ public static class RoadBuilder
 		return arrMesh;
 	}
 
-	private static (Vector3, Vector3) sampleRLPointAlongCurve(Curve3D curve3D, float width, float offset)
-	{
-		var transform = curve3D.SampleBakedWithRotation(offset);
-		// DebugDraw3D.DrawGizmo(transform, null, false, 1000);
-
-		var rpoint = transform.Origin + transform.Basis.X * width / 2;
-		var lpoint = transform.Origin - transform.Basis.X * width / 2;
-
-		return (rpoint, lpoint);
-	}
 }

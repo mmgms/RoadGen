@@ -96,10 +96,53 @@ public partial class Main : Node3D
 	private uint staticLayer = 0b1;
 	private uint rbLayer = 0b100;
 
-	public class RoadWaypoint
+	public struct RoadWaypoint
 	{
-		
+		public int id;
+		public Vector3 position;	
+		public Vector3 direction;	
 	}
+
+	public List<RoadWaypoint> roadWaypoints = [];
+	public Dictionary<int, List<int>> roadWaypointsGraph = [];
+
+	public int addRoadWaypoint(Vector3 position, Vector3 direction)
+	{
+		roadWaypoints.Add(new RoadWaypoint
+		{
+			id = roadWaypoints.Count,
+			position = position,
+			direction = direction
+		});
+		return roadWaypoints.Count;
+	}
+
+	public void connectWaypoints(int from, int to)
+	{
+		if (!roadWaypointsGraph.TryGetValue(from, out List<int> value))
+		{
+			value = [];
+
+			roadWaypointsGraph[from] = value;
+		}
+
+		value.Add(to);
+	}
+
+
+	private IEnumerable<RoadWaypoint> findInRadius(Vector3 to, float rad)
+	{
+		foreach (var point in roadWaypoints)
+		{
+			var dist = point.position.DistanceTo(to); 
+			if (dist < rad)
+			{
+				yield return point;
+			}
+		}
+	}
+
+
 	private async Task testAsync()
 	{
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -171,6 +214,19 @@ public partial class Main : Node3D
 			addIntersection(intersectionInfo);		
 		}
 
+		var watch = new Stopwatch();
+		watch.Reset();
+		watch.Start();
+		buildRoadWaypointNetwork(network, roadPieceToCurve);
+		watch.Stop();
+		GD.Print($"Time To build waypoint network : {watch.Elapsed.TotalSeconds}");
+
+		var offs = Vector3.Up * 0.5f;
+		foreach (var waypoint in roadWaypoints)
+		{
+			DebugDraw3D.DrawArrow(waypoint.position+offs, waypoint.position+offs + waypoint.direction, Colors.Red, 0.5f, false, 1000);
+		}
+
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
 		foreach (var child in GenericUtils.NodeUtilities.FindChildren(this, (x) => x is MeshInstance3D))
@@ -203,7 +259,7 @@ public partial class Main : Node3D
 		var startPos = 	new Vector3(-(int)networkBounds.Size.X/2, 0, -(int)networkBounds.Size.Z/2);
 		var obsCount = 0;
 		var transforms = new List<Transform3D>();
-		var watch = new Stopwatch();
+		watch.Reset();
 		watch.Start();
 		foreach(var x in Enumerable.Range(0, maxObstacleX))
 		{
@@ -267,6 +323,118 @@ public partial class Main : Node3D
 
 		// allMapCamera.MakeCurrent();
 	}
+
+	public void buildRoadWaypointNetwork(RoadNetworkGenerator.RoadNetwork roadNetwork, Dictionary<RoadNetworkGenerator.RoadPiece, Curve3D> roadPieceToCurve)
+	{
+		var numOfPointsPerUnit = pointsPerUnitLength/2;
+		 
+		foreach (var roadPiece in roadNetwork.roadPieces)
+		{
+			var curve = roadPieceToCurve[roadPiece];
+			var curveLen = curve.GetBakedLength();
+			var totalNumOfPoints = (int)MathF.Ceiling(curveLen * numOfPointsPerUnit);
+			var waypointWidth = roadPiece.width/2; 
+
+			var lIds = new List<int> ();
+			var rIds = new List<int> ();
+			foreach (var i in Enumerable.Range(0, totalNumOfPoints+1))
+			{
+				var offset = (float)i / numOfPointsPerUnit;
+				var (rpoint, lpoint, transform) = GenericUtils.CurveUtils.sampleRLPointAlongCurveWithTranform(curve, waypointWidth, offset);
+				var rid = addRoadWaypoint(rpoint, -transform.Basis.Z);
+				var lid = addRoadWaypoint(lpoint, transform.Basis.Z);
+				lIds.Add(lid);
+				rIds.Add(rid);
+			}
+
+			foreach (var i in Enumerable.Range(0, rIds.Count-1))
+			{
+				connectWaypoints(rIds[i], rIds[i+1]);
+			}
+
+			for (var i = lIds.Count-1; i >= 1; i -= 1)
+			{
+				connectWaypoints(lIds[i], lIds[i-1]);
+			}
+		}
+
+		foreach (var intersection in roadNetwork.roadIntersections)
+		{
+			foreach (var juncA in intersection.roadJunctions)
+			{
+				var curveA = roadPieceToCurve[juncA.roadPiece];
+				var offsetA = juncA.isStart ? 0f : curveA.GetBakedLength(); 
+
+				var (rpointA, lpointA, transformA) 
+					= GenericUtils.CurveUtils.sampleRLPointAlongCurveWithTranform(curveA, juncA.roadPiece.width/2, offsetA);
+				
+				var pointA = juncA.isStart ? lpointA : rpointA;
+				var waypointA = findInRadius(pointA, 1).First();
+ 
+				foreach (var juncB in intersection.roadJunctions)
+				{
+					if (juncB == juncA)
+					{
+						continue;
+					}
+
+					var curveB = roadPieceToCurve[juncB.roadPiece];
+					var offsetB = juncB.isStart ? 0f : curveB.GetBakedLength(); 
+
+					var (rpointB, lpointB, transformB)
+						= GenericUtils.CurveUtils.sampleRLPointAlongCurveWithTranform(curveB, juncB.roadPiece.width / 2, offsetB);
+
+					var pointB = juncB.isStart ? rpointB : lpointB;					
+					var waypointB = findInRadius(pointB, 1).First();
+
+					var vecA = -transformA.Basis.Z;
+					var vecB = -transformB.Basis.Z;
+
+					connectCurved(vecA, vecB, waypointA.id, waypointB.id, pointA, pointB);
+
+				}
+			}
+		}
+	}
+
+	private void connectCurved(Vector3 vecA, Vector3 vecB, int waypointAid, int waypointBid, Vector3 a, Vector3 b)
+	{
+		var res = Geometry2D.LineIntersectsLine(new Vector2(a.X, a.Z), new Vector2(vecA.X, vecA.Z), new Vector2(b.X, b.Z), new Vector2(vecB.X, vecB.Z));
+
+		var controlPointPos = (a + b) / 2;
+		if (res.VariantType != Variant.Type.Nil)
+		{
+			var inters = res.AsVector2();
+			controlPointPos = new Vector3(inters.X, a.Y, inters.Y);
+		}
+		if (Mathf.Abs(vecA.Dot(vecB)) == 1)
+		{
+			controlPointPos = (a + b) / 2;
+		}
+
+		var bezCurve = new Curve3D();
+		bezCurve.AddPoint(a);
+		bezCurve.AddPoint(b);
+		bezCurve.SetPointOut(0, controlPointPos - a);
+		bezCurve.SetPointIn(1, controlPointPos - b);
+
+		var ids = new List<int>();
+		foreach (var point in bezCurve.Tessellate(2))
+		{
+			var offset = bezCurve.GetClosestOffset(point);
+			var tr = bezCurve.SampleBakedWithRotation(offset);
+			var id = addRoadWaypoint(point, -tr.Basis.Z);
+			ids.Add(id);
+		}
+
+		foreach (var i in Enumerable.Range(0, ids.Count - 1))
+		{
+			connectWaypoints(ids[i], ids[i + 1]);
+		}
+		connectWaypoints(waypointAid, ids[0]);
+		connectWaypoints(ids.Last(), waypointBid);
+	}
+
 
 	private Node3D createObstacle(Transform3D transform, float size, float height)
 	{
