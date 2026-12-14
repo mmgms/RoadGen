@@ -13,6 +13,7 @@ public class CarAiController
 	private Func<Vector3, int> findClosestWaypoint; 
 	private Func<int, IEnumerable<int>> getNextWaypoints; 
 	private Func<int, Vector3> getWaypointPosition; 
+	private Func<float, bool> detectObstacle; 
 
 	private CarScene carScene;
 
@@ -24,16 +25,25 @@ public class CarAiController
 
 	private float gasInput;
 	private float gasLerpSpeed = 3;
+	private float distanceToDetectObstacleFromCenterOfCar; 
+
 	public CarAiController(CarScene carScene, 
-		Func<Vector3, int> findClosestWaypoint, Func<int, IEnumerable<int>> getNextWaypoints, Func<int, Vector3> getWaypointPosition)
+		Func<Vector3, int> findClosestWaypoint, Func<int, IEnumerable<int>> getNextWaypoints, Func<int, Vector3> getWaypointPosition, 
+		Func<float, bool> detectObstacle)
 	{
 		this.carScene = carScene;
 		this.findClosestWaypoint = findClosestWaypoint;
 		this.getNextWaypoints = getNextWaypoints;
 		this.getWaypointPosition = getWaypointPosition;
+		this.detectObstacle = detectObstacle;
+
+		distanceToDetectObstacleFromCenterOfCar = carScene.carParameters.length/2 * 3f;
 
 		var targetReached = new Event("TargetReached");
 		var waypointUpdated = new Event("WaypointUpdated");
+
+		var obstacleDetected = new Event("ObstacleDetected");
+		var obstacleCleared = new Event("ObstacleCleared");
 
 		var getToNextWaypointState = new AtomicState("Reach Waypoint", new StateCallbacks
 		{
@@ -57,6 +67,7 @@ public class CarAiController
 				DebugDraw2D.SetText("Gas Target", gasTarget.ToString());
 				
 				gasInput = Mathf.Lerp(gasInput, gasTarget, delta * gasLerpSpeed);
+				gasInput = Mathf.Max(0.1f, gasInput);
 				carScene.setMotorInput(gasInput);
 
 				DebugDraw3D.DrawSphere(currentTarget, distanceToReachWaypoint, Colors.AliceBlue);
@@ -65,6 +76,12 @@ public class CarAiController
 					currentWaypointId = nextWaypointId;
 					hsm.handleEvent(targetReached);
 				}
+
+				if (detectObstacle(distanceToDetectObstacleFromCenterOfCar))
+				{
+					hsm.handleEvent(obstacleDetected);
+				}	
+
 			}
 		});
 
@@ -85,9 +102,32 @@ public class CarAiController
 			}
 		});
 
-		hsm = new CompoundState("Mode", [updateWaypointState, getToNextWaypointState], null)
+		var brakeOnObstacleState = new AtomicState("Brake on Obstacle", new StateCallbacks
+		{
+			onEnterAction = () =>
+			{
+				carScene.setBrake(true);
+				carScene.setMotorInput(0);
+			},
+			onProcessAction = (delta) =>
+			{
+				if (!detectObstacle(distanceToDetectObstacleFromCenterOfCar))
+				{
+					hsm.handleEvent(obstacleCleared);
+				}	
+			},
+			onExitAction = () =>
+			{
+				carScene.setBrake(false);
+			}
+		});
+
+		hsm = new CompoundState("Mode", [updateWaypointState, getToNextWaypointState, brakeOnObstacleState], null)
 			.addTransition(updateWaypointState.getId(), getToNextWaypointState.getId(), waypointUpdated)
-			.addTransition(getToNextWaypointState.getId(), updateWaypointState.getId(), targetReached);
+			.addTransition(getToNextWaypointState.getId(), updateWaypointState.getId(), targetReached)
+
+			.addTransition(getToNextWaypointState.getId(), brakeOnObstacleState.getId(), obstacleDetected)
+			.addTransition(brakeOnObstacleState.getId(), getToNextWaypointState.getId(), obstacleCleared);
 
 		hsm.enterInitial();
 	}

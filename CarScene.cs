@@ -116,7 +116,7 @@ public partial class CarScene: Node3D
 		return dampingRatio * 2 * Mathf.Sqrt(springStrength * mass);
 	}
 
-	private CarParameters carParameters;
+	public CarParameters carParameters;
 
 	private float forwardSpeed;
 	public CarScene(Node3D parent, 

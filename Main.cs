@@ -149,9 +149,13 @@ public partial class Main : Node3D
 		}
 	}
 
+	private PhysicsDirectSpaceState3D spaceState3D;
+
 
 	private async Task testRoadNetwork()
 	{
+		spaceState3D = GetWorld3D().DirectSpaceState;
+
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
 		addInputActions();
@@ -333,10 +337,28 @@ public partial class Main : Node3D
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
 
 		carScenes.Add(testAiCar);
-		aiController = new CarAiController(testAiCar, (pos) => findInRadius(pos, 5).First().id, (x) => roadWaypointsGraph[x], (id) => roadWaypoints[id].position);
+		aiController = new CarAiController(
+			testAiCar, 
+			findClosestWaypoint: (pos) => findInRadius(pos, 5).First().id, 
+			getNextWaypoints: (x) => roadWaypointsGraph[x], 
+			getWaypointPosition: (id) => roadWaypoints[id].position,
+			detectObstacle: (dist) =>
+			{
+				var from = testAiCar.GlobalPosition;
+				var to = from + testAiCar.GlobalBasis.Z * dist;
+				DebugDraw3D.DrawLine(from, from + testAiCar.GlobalBasis.Z * dist, Colors.Red);
+				var res = PhysicsUtils.Queries.CheckStaticRaycastCollision3D(spaceState3D, staticLayer | rbLayer, from, to);
+				if (res == null)
+				{
+					return false;
+				}
+				DebugDraw3D.DrawSphere(res.Position, 0.1f, Colors.Green);
+				return true;
+			});
 
 
-		carCameraController = new CarCameraController(testAiCar);
+		// carCameraController = new CarCameraController(testAiCar);
+		carCameraController = new CarCameraController(playerCarScene);
 
 		carFollowCamera = carCameraController.camera;
 		carFollowCamera.MakeCurrent();
