@@ -137,7 +137,7 @@ public partial class Main : Node3D
 	}
 
 
-	private IEnumerable<RoadWaypoint> findInRadius(Vector3 to, float rad=0.1f)
+	private IEnumerable<RoadWaypoint> findWaypointsInRadius(Vector3 to, float rad=0.1f)
 	{
 		foreach (var point in roadWaypoints)
 		{
@@ -175,23 +175,28 @@ public partial class Main : Node3D
 		topDownCamera = new Camera3D();
 
 		AddChild(topDownCamera);
-		topDownCamera.Position = Vector3.Up * 120;
 		topDownCamera.Basis = Basis.Identity.Rotated(Vector3.Right, Mathf.DegToRad(-90));
 
 		// test4wayJunction();
 
 		// addTestRoad ([new Vector3(-2, 0, 0), new Vector3(-1, 0, 0)]);
+
 		var seed = 1532414109;
 		// seed = System.Environment.TickCount;
+
 		GD.Print(seed);
 		var random = new Random(seed);
-		
-		var networkSize = 1000;
-		var networkBounds = new Aabb(new Vector3(- networkSize/2, -0.5f, -networkSize/2), new Vector3(networkSize, 1, networkSize));		
 
-		var startingPosition = new Vector3(networkBounds.Position.X, 0, networkBounds.Position.Z) + new Vector3(10, 0, 10) * 10; 
+
+		var networkSize = 1000;
+		var networkBounds = new Aabb(new Vector3(-networkSize / 2, -0.5f, -networkSize / 2), new Vector3(networkSize, 1, networkSize));
+
+
+		var startingPosition = new Vector3(networkBounds.Position.X, 0, networkBounds.Position.Z) + new Vector3(10, 0, 10) * 10;
+
 		startingPosition = Vector3.Zero;
-		var res = RoadNetworkGenerator.generate(random, 
+		var res = RoadNetworkGenerator.generate(random,
+
 			startingPosition
 			, networkBounds, roadWidthMain, roadWidthMain * 0.85f, 500);
 
@@ -208,6 +213,7 @@ public partial class Main : Node3D
 			// 	DebugDraw3D.PointType.TypeSphere, 
 			// 	RoadNetworkGenerator.roadRadiusFromWidth(piece.width) * 0.1f, piece.debugColor, piece.debugColor, 1000);
 
+
 			var (curve, mesh) = addTestRoad(piece.curvePoints, piece.width);
 			roadPieceToCurve[piece] = curve;
 		}
@@ -216,13 +222,15 @@ public partial class Main : Node3D
 		{
 			// DebugDraw3D.DrawSphere(intersection.position, intersection.radius * 0.1f, Colors.RebeccaPurple, 1000);
 
+
 			var intersectionInfo = new RoadBuilder.Intersection();
 			foreach (var junc in intersection.roadJunctions)
 			{
 				var off = junc.isStart ? RoadBuilder.Junction.Offset.Start : RoadBuilder.Junction.Offset.End;
 				intersectionInfo.addJunction(roadPieceToCurve[junc.roadPiece], off, junc.roadPiece.width);
 			}
-			addIntersection(intersectionInfo);		
+			addIntersection(intersectionInfo);
+
 		}
 
 		var watch = new Stopwatch();
@@ -257,8 +265,8 @@ public partial class Main : Node3D
 		{
 			Orientation = PlaneMesh.OrientationEnum.Y,
 			Size = new Vector2(networkSize, networkSize),
-			SubdivideDepth = networkSize/10,
-			SubdivideWidth = networkSize/10
+			SubdivideDepth = networkSize / 10,
+			SubdivideWidth = networkSize / 10
 		};
 
 		AddChild(groundPlane);
@@ -270,16 +278,16 @@ public partial class Main : Node3D
 		var maxObstacleX = 80;
 		var maxObstacleZ = 80;
 
-		var startPos = 	new Vector3(-(int)networkBounds.Size.X/2, 0, -(int)networkBounds.Size.Z/2);
+		var startPos = new Vector3(-(int)networkBounds.Size.X / 2, 0, -(int)networkBounds.Size.Z / 2);
 		var obsCount = 0;
 		var transforms = new List<Transform3D>();
 		watch.Reset();
 		watch.Start();
-		foreach(var x in Enumerable.Range(0, maxObstacleX))
+		foreach (var x in Enumerable.Range(0, maxObstacleX))
 		{
-			foreach(var z in Enumerable.Range(0, maxObstacleZ))
+			foreach (var z in Enumerable.Range(0, maxObstacleZ))
 			{
-				var testPos = startPos + new Vector3(x, 0, z) * networkBounds.Size/maxObstacleX;
+				var testPos = startPos + new Vector3(x, 0, z) * networkBounds.Size / maxObstacleX;
 				var testRadius = obstacleRadius * 2;
 				if (RoadNetworkGenerator.canPlacePoint(res.points, testPos, testRadius))
 				{
@@ -311,7 +319,8 @@ public partial class Main : Node3D
 		// rampMesh.RotateY(Mathf.DegToRad(90));
 		// rampMesh.MaterialOverride = carMaterial;
 		// rampMesh.CreateConvexCollision();
-	
+
+
 		var allMapCamera = new Camera3D();
 		AddChild(allMapCamera);
 
@@ -323,50 +332,105 @@ public partial class Main : Node3D
 		var backWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveBackWheels();
 
 		var playerTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
-		playerCarScene = new CarScene(this, playerTransform, 
+		playerCarScene = new CarScene(this, playerTransform,
+
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
-
-
 		carScenes.Add(playerCarScene);
+
 		foreach (var child in GenericUtils.NodeUtilities.FindChildren(playerCarScene, (x) => x is MeshInstance3D))
 		{
 			(child as MeshInstance3D).MaterialOverride = carMaterial;
 		}
 
-		var testAiCar = new CarScene(this, playerTransform.Translated(Vector3.Forward * 4), 
-			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
+		var numOfAiCarToSpawn = 20;
+		var maxSpawnRange = 200;
+		var playerCarVisibilityRange = 70;
 
-		carScenes.Add(testAiCar);
-		aiController = new CarAiController(
-			testAiCar, 
-			findClosestWaypoint: (pos) => findInRadius(pos, 5).First().id, 
-			getNextWaypoints: (x) => roadWaypointsGraph[x], 
-			getWaypointPosition: (id) => roadWaypoints[id].position,
-			detectObstacle: (dist) =>
+		carAiSpawner = new CarAiSpawner(numOfAiCarToSpawn, maxSpawnRange, playerCarVisibilityRange, random,
+			getPlayerPosition: () => playerCarScene.GlobalPosition, 
+			getPossibleSpawnTransforms: (pos, range) =>
 			{
-				var from = testAiCar.GlobalPosition;
-				var to = from + testAiCar.GlobalBasis.Z * dist;
-				DebugDraw3D.DrawLine(from, from + testAiCar.GlobalBasis.Z * dist, Colors.Red);
-				var res = PhysicsUtils.Queries.CheckStaticRaycastCollision3D(spaceState3D, staticLayer | rbLayer, from, to);
-				if (res == null)
-				{
-					return false;
-				}
-				DebugDraw3D.DrawSphere(res.Position, 0.1f, Colors.Green);
-				return true;
-			});
-
+				return findWaypointsInRadius(pos, range).Select((w) => new Transform3D(Basis.LookingAt(-w.direction, Vector3.Up), w.position + Vector3.Up * carParameters.height/2));
+			},
+			spawnCar: (t) =>
+			{
+				return spawnAiCar(t, random, carParameters, frontWheelParameters, backWheelParameters);
+			},
+			despawnCar: (c) =>
+			{
+				var sceneIdx = carScenes.FindIndex((x) => x == c);
+				var scene = carScenes[sceneIdx];
+				carScenes.RemoveAt(sceneIdx);
+				aiControllers.RemoveAll((x) => x.carScene == scene);
+				scene.QueueFree();
+			}
+			);
 
 		// carCameraController = new CarCameraController(testAiCar);
+
 		carCameraController = new CarCameraController(playerCarScene);
 
 		carFollowCamera = carCameraController.camera;
 		carFollowCamera.MakeCurrent();
 		processAi = true;
 		// allMapCamera.MakeCurrent();
+		// topDownCamera.MakeCurrent();
 	}
+
+	private CarAiSpawner carAiSpawner;
+
+	private CarScene spawnAiCar(
+		Transform3D aiCarTransform,
+		Random random,
+		CarScene.CarParameters carParameters, 
+		CarScene.WheelParameters frontWheelParameters, 
+		CarScene.WheelParameters backWheelParameters)
+	{
+		var aiCar = new CarScene(this, aiCarTransform,
+			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
+
+		carScenes.Add(aiCar);
+
+		foreach (var child in GenericUtils.NodeUtilities.FindChildren(aiCar, (x) => x is MeshInstance3D))
+		{
+			(child as MeshInstance3D).MaterialOverride = carMaterial;
+		}
+
+
+		var aiController = new CarAiController(
+			aiCar,
+			random,
+			findClosestWaypoint: (pos) => findWaypointsInRadius(pos, 5).First().id,
+			getNextWaypoints: (x) => {
+				if (!roadWaypointsGraph.TryGetValue(x, out List<int> value))
+				{
+					return [];
+				}
+					return value;
+				},
+			getWaypointPosition: (id) => roadWaypoints[id].position,
+			detectObstacle: (dist) =>
+			{
+				var from = aiCar.GlobalPosition;
+				var to = from + aiCar.GlobalBasis.Z * dist;
+				// DebugDraw3D.DrawLine(from, from + aiCar.GlobalBasis.Z * dist, Colors.Red);
+				var res = PhysicsUtils.Queries.CheckStaticRaycastCollision3D(spaceState3D, staticLayer | rbLayer, from, to);
+				if (res == null)
+				{
+					return false;
+				}
+				// DebugDraw3D.DrawSphere(res.Position, 0.1f, Colors.Green);
+				return true;
+			});
+
+		aiControllers.Add(aiController);
+
+		return aiCar;
+	}
+
+
 	private bool processAi;
-	private CarAiController aiController;
+	private List<CarAiController> aiControllers = [];
 
 	public void buildRoadWaypointNetwork(RoadNetworkGenerator.RoadNetwork roadNetwork, Dictionary<RoadNetworkGenerator.RoadPiece, Curve3D> roadPieceToCurve)
 	{
@@ -413,7 +477,7 @@ public partial class Main : Node3D
 					= GenericUtils.CurveUtils.sampleRLPointAlongCurveWithTranform(curveA, juncA.roadPiece.width/2, offsetA);
 				
 				var pointA = juncA.isStart ? lpointA : rpointA;
-				var waypointA = findInRadius(pointA).First();
+				var waypointA = findWaypointsInRadius(pointA).First();
  
 				foreach (var juncB in intersection.roadJunctions)
 				{
@@ -429,7 +493,7 @@ public partial class Main : Node3D
 						= GenericUtils.CurveUtils.sampleRLPointAlongCurveWithTranform(curveB, juncB.roadPiece.width / 2, offsetB);
 
 					var pointB = juncB.isStart ? rpointB : lpointB;
-					var waypointB = findInRadius(pointB).First();
+					var waypointB = findWaypointsInRadius(pointB).First();
 
 					var vecA = -transformA.Basis.Z;
 					var vecB = -transformB.Basis.Z;
@@ -613,7 +677,7 @@ public partial class Main : Node3D
 	}
 
 	private float cameraSpeed = 10;
-	private float cameraYoffset = 300;
+	private float topDownCameraYoffset = 30;
 	private Vector2 cameraXZoffset = new Vector2(10, 10);
 	public void process(float delta)
 	{
@@ -642,14 +706,18 @@ public partial class Main : Node3D
 		topDownCamera.GlobalPosition = new Vector3(
 			playerCarScene.GlobalPosition.X + cameraXZoffset.X, 
 			playerCarScene.GlobalPosition.Y + 
-			cameraYoffset, playerCarScene.GlobalPosition.Z + cameraXZoffset.Y);
+			topDownCameraYoffset, playerCarScene.GlobalPosition.Z + cameraXZoffset.Y);
 		topDownCamera.LookAt(playerCarScene.GlobalPosition);
 
 		if (processAi)
 		{
-			
-			aiController.process(delta);
+			foreach(var aiController in aiControllers)
+			{
+				aiController.process(delta);
+			}
 		}
+
+		carAiSpawner.process(delta);
 	}
 	public override void _PhysicsProcess(double delta)
 	{
