@@ -24,6 +24,21 @@ public partial class Main : Node3D
 		Engine.MaxFps = 60;
 
 		_ = testRoadNetwork();
+
+		// testCarMeshGeneration();
+
+	}
+
+	private void testCarMeshGeneration()
+	{
+		var carParams = new CarBuilder.CarGenerationParameters();
+		var (node, coll) = CarBuilder.generate(carParams);
+		AddChild(node);
+		AddChild(coll);
+		var camera = new Camera3D();
+		AddChild(camera);
+		camera.Position = new Vector3(carParams.width * 2, carParams.height * 2, carParams.length*2);
+		camera.LookAt(Vector3.Zero);
 	}
 
 	private void addInputActions()
@@ -150,6 +165,64 @@ public partial class Main : Node3D
 	}
 
 	private PhysicsDirectSpaceState3D spaceState3D;
+
+	private List<GeneratedCarInfo> generatedCarInfos = [];
+
+	private class GeneratedCarInfo
+	{
+		public CarScene.CarParameters carParameters;
+		public Node3D scene;
+		public CollisionShape3D shape;
+		public CarScene.WheelParameters frontWheelParameters;
+		public CarScene.WheelParameters backWheelParameters;
+	}
+
+	private void generateRandomCarInfo(Random random)
+	{
+		
+		var maxsizeVariationPerc = 0.5f; 
+		var minsizeVariationPerc = -0.5f;
+
+		var maxWheelRadVariationPerc = 0.5f; 
+		var minWheelRadVariationPerc = -0.5f;
+
+		var carParameters = new CarScene.CarParameters();
+		
+		carParameters.height *= 1 + GenericUtils.RandomUtils.range(random, minsizeVariationPerc, maxsizeVariationPerc);
+		carParameters.length *= 1 + GenericUtils.RandomUtils.range(random, minsizeVariationPerc, maxsizeVariationPerc);
+		carParameters.width *= 1 + GenericUtils.RandomUtils.range(random, minsizeVariationPerc, maxsizeVariationPerc);
+
+		var frontWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveFrontWheels();
+		frontWheelParameters.wheelRadius *= 1 + GenericUtils.RandomUtils.range(random, minWheelRadVariationPerc, maxWheelRadVariationPerc);
+		var backWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveBackWheels();
+		backWheelParameters.wheelRadius *= 1 + GenericUtils.RandomUtils.range(random, minWheelRadVariationPerc, maxWheelRadVariationPerc);
+
+		var meshParams = new CarBuilder.CarGenerationParameters();
+		meshParams.height = carParameters.height;
+		meshParams.length = carParameters.length;
+		meshParams.width = carParameters.width;
+
+		carParameters.frontWheelsWidthPercOffset = 0.9f;
+		carParameters.backWheelsWidthPercOffset = 0.9f;
+
+		carParameters.frontWheelsLenOffset = meshParams.middleLPerc * meshParams.length/2 + meshParams.frontLPerc * meshParams.length/2;
+		carParameters.backWheelsLenOffset = meshParams.middleLPerc * meshParams.length/2 + meshParams.backLPerc * meshParams.length/2;
+
+		var (carMeshNode, carCollisionShape) = CarBuilder.generate(meshParams);
+
+
+		var info = new GeneratedCarInfo
+		{
+			carParameters = carParameters,
+			scene = carMeshNode,
+			shape = carCollisionShape,
+			frontWheelParameters = frontWheelParameters,
+			backWheelParameters = backWheelParameters
+		};
+
+		generatedCarInfos.Add(info);
+
+	}
 
 
 	private async Task testRoadNetwork()
@@ -331,9 +404,23 @@ public partial class Main : Node3D
 		var frontWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveFrontWheels();
 		var backWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveBackWheels();
 
-		var playerTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
-		playerCarScene = new CarScene(this, playerTransform,
+		var meshParams = new CarBuilder.CarGenerationParameters();
+		meshParams.height = carParameters.height;
+		meshParams.length = carParameters.length;
+		meshParams.width = carParameters.width;
 
+		carParameters.frontWheelsWidthPercOffset = 0.9f;
+		carParameters.backWheelsWidthPercOffset = 0.9f;
+
+		carParameters.frontWheelsLenOffset = meshParams.middleLPerc * meshParams.length/2 + meshParams.frontLPerc * meshParams.length/2;
+		carParameters.backWheelsLenOffset = meshParams.middleLPerc * meshParams.length/2 + meshParams.backLPerc * meshParams.length/2;
+
+		var (carMeshNode, carCollisionShape) = CarBuilder.generate(meshParams);
+
+		var playerTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
+		playerCarScene = new CarScene(this,
+			carMeshNode, carCollisionShape,  
+			playerTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
 		carScenes.Add(playerCarScene);
 
@@ -354,7 +441,9 @@ public partial class Main : Node3D
 			},
 			spawnCar: (t) =>
 			{
-				return spawnAiCar(t, random, carParameters, frontWheelParameters, backWheelParameters);
+
+				var randomCarInfo = GenericUtils.RandomUtils.PickRandom(random, generatedCarInfos);
+				return spawnAiCar(t, randomCarInfo.scene, randomCarInfo.shape, random, randomCarInfo.carParameters, randomCarInfo.frontWheelParameters, randomCarInfo.backWheelParameters);
 			},
 			despawnCar: (c) =>
 			{
@@ -364,7 +453,13 @@ public partial class Main : Node3D
 				aiControllers.RemoveAll((x) => x.carScene == scene);
 				scene.QueueFree();
 			}
-			);
+		);
+
+		var numOfRandomCar = 20;
+		foreach (var i in Enumerable.Range(0, numOfRandomCar))
+		{
+			generateRandomCarInfo(random);
+		}
 
 		// carCameraController = new CarCameraController(testAiCar);
 
@@ -381,12 +476,17 @@ public partial class Main : Node3D
 
 	private CarScene spawnAiCar(
 		Transform3D aiCarTransform,
+		Node3D bodyScene,
+		CollisionShape3D collision, 
+
 		Random random,
 		CarScene.CarParameters carParameters, 
 		CarScene.WheelParameters frontWheelParameters, 
 		CarScene.WheelParameters backWheelParameters)
 	{
-		var aiCar = new CarScene(this, aiCarTransform,
+		var aiCar = new CarScene(this, 
+			bodyScene, collision,
+			aiCarTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
 
 		carScenes.Add(aiCar);

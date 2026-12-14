@@ -49,6 +49,11 @@ public partial class CarScene: Node3D
 		public float tireTurnSpeed = 2;
 		public float tireMaxTurnDegrees = 35;
 
+		public float frontWheelsLenOffset;
+		public float frontWheelsWidthPercOffset;
+		public float backWheelsLenOffset;
+		public float backWheelsWidthPercOffset;
+
 		public Curve acellCurve;
 		public Curve tireTurnCurveDegrees;
 		public CarParameters()
@@ -119,7 +124,9 @@ public partial class CarScene: Node3D
 	public CarParameters carParameters;
 
 	private float forwardSpeed;
-	public CarScene(Node3D parent, 
+	public CarScene(Node3D parent,
+		Node3D bodyScene,
+		CollisionShape3D collision,
 		Transform3D transform, 
 		CarParameters carParameters, 
 		WheelParameters frontWheelParameters, 
@@ -134,8 +141,7 @@ public partial class CarScene: Node3D
 
 		this.carParameters = carParameters;
 
-		var body = new MeshInstance3D();
-		body.Mesh = new BoxMesh { Size = new Vector3(carParameters.width, carParameters.height, carParameters.length) };
+		var body = bodyScene.Duplicate();
 		AddChild(body);
 
 		rb = new RigidBody3D();
@@ -143,32 +149,33 @@ public partial class CarScene: Node3D
 		rb.CollisionMask = rbPhysicsLayer | staticPhysicsLayer;
 		rb.Mass = carParameters.mass;
 
-		var collShape = new CollisionShape3D();
-		collShape.Shape = new BoxShape3D { Size = new Vector3(carParameters.width, carParameters.height, carParameters.length) };
+		var collShape = collision.Duplicate();
 		rb.AddChild(collShape);
 		AddChild(rb);
 		rb.TopLevel = true;
 		rb.LinearDampMode = RigidBody3D.DampMode.Replace;
 
-		var wheelOffsetWidthPerc = 0.9f;
-		var wheelOffsetLen = carParameters.length / 2;
-		var wheelOffsetWidth = carParameters.width * wheelOffsetWidthPerc / 2;
 		var wheelOffsetHeight = 0;
 
 		var wheelHeight = 0.15f;
 
 		foreach (var lr in new List<Vector3> { Vector3.Left, Vector3.Right })
 		{
-
 			foreach (var bf in new List<Vector3> { Vector3.Back, Vector3.Forward })
 			{
+				var isFront = bf.Z > 0;
+
+				var wheelOffsetWidthPerc = isFront ? carParameters.frontWheelsWidthPercOffset : carParameters.backWheelsWidthPercOffset;
+
+				var wheelOffsetWidth = carParameters.width * wheelOffsetWidthPerc / 2;
+				var wheelOffsetLen = isFront ? carParameters.frontWheelsLenOffset : carParameters.backWheelsLenOffset;
+
 				var wheelRaycastOrigin = new Vector3(lr.X * wheelOffsetWidth, wheelOffsetHeight, bf.Z * wheelOffsetLen);
 				var raycastNode = new Node3D();
 				raycastNode.Position = wheelRaycastOrigin;
 				raycastNode.Basis = Basis.Identity;
 				AddChild(raycastNode);
 
-				var isFront = bf.Z > 0;
 
 				var wheel = new RaycastWheel
 				{
