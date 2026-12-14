@@ -334,6 +334,16 @@ public partial class CarScene: Node3D
 
 	}
 
+	public float getFrontWheelsSteeringAngle()
+	{
+		return frontWheels[0].parentNode.Rotation.Y;
+	}
+
+	public float getSpeed()
+	{
+		return forwardSpeed;
+	}
+
 	private float motorInputAcelleration = 2.0f;
 	public void process(float delta)
 	{

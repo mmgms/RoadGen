@@ -93,6 +93,8 @@ public partial class Main : Node3D
 
 	private CarScene playerCarScene;
 
+	private List<CarScene> carScenes = [];
+
 	private uint staticLayer = 0b1;
 	private uint rbLayer = 0b100;
 
@@ -316,26 +318,25 @@ public partial class Main : Node3D
 		var frontWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveFrontWheels();
 		var backWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveBackWheels();
 
-		var spawnTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
-		playerCarScene = new CarScene(this, spawnTransform, 
+		var playerTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
+		playerCarScene = new CarScene(this, playerTransform, 
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
 
+
+		carScenes.Add(playerCarScene);
 		foreach (var child in GenericUtils.NodeUtilities.FindChildren(playerCarScene, (x) => x is MeshInstance3D))
 		{
 			(child as MeshInstance3D).MaterialOverride = carMaterial;
 		}
 
-		var testAiScene = new Node3D();
-		testAiScene.Position = spawnTransform.Origin;
-		AddChild(testAiScene);
-		var aiMesh = new MeshInstance3D();
-		aiMesh.Mesh = new BoxMesh{Size = Vector3.One};
-		testAiScene.AddChild(aiMesh);
+		var testAiCar = new CarScene(this, playerTransform.Translated(Vector3.Forward * 4), 
+			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
 
-		aiController = new CarAiController(testAiScene, (pos) => findInRadius(pos, 5).First().id, (x) => roadWaypointsGraph[x], (id) => roadWaypoints[id].position);
+		carScenes.Add(testAiCar);
+		aiController = new CarAiController(testAiCar, (pos) => findInRadius(pos, 5).First().id, (x) => roadWaypointsGraph[x], (id) => roadWaypoints[id].position);
 
 
-		carCameraController = new CarCameraController(testAiScene);
+		carCameraController = new CarCameraController(testAiCar);
 
 		carFollowCamera = carCameraController.camera;
 		carFollowCamera.MakeCurrent();
@@ -405,7 +406,7 @@ public partial class Main : Node3D
 					var (rpointB, lpointB, transformB)
 						= GenericUtils.CurveUtils.sampleRLPointAlongCurveWithTranform(curveB, juncB.roadPiece.width / 2, offsetB);
 
-					var pointB = juncB.isStart ? rpointB : lpointB;					
+					var pointB = juncB.isStart ? rpointB : lpointB;
 					var waypointB = findInRadius(pointB).First();
 
 					var vecA = -transformA.Basis.Z;
@@ -600,8 +601,10 @@ public partial class Main : Node3D
 		}
 
 		carCameraController.process(delta);
+
 		// var dir = Input.GetVector(leftAction, rightAction, forwardAction, backAction);
 		// DebugDraw2D.SetText("dir", dir.ToString());
+
 		var carAccellInput = Input.GetAxis(decelerateAction, accelerateAction);
 		var turnInput = Input.GetAxis(turnRight, turnLeft);
 		playerCarScene.setMotorInput(carAccellInput);
@@ -609,7 +612,11 @@ public partial class Main : Node3D
 		playerCarScene.setHandBrake(Input.IsActionPressed(handbrackeAction));
 		playerCarScene.setBrake(Input.IsActionPressed(brackeAction));
 
-		playerCarScene.process(delta);
+		foreach (var car in carScenes)
+		{
+			car.process(delta);
+		}
+
 		topDownCamera.GlobalPosition = new Vector3(
 			playerCarScene.GlobalPosition.X + cameraXZoffset.X, 
 			playerCarScene.GlobalPosition.Y + 
