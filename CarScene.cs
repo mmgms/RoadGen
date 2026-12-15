@@ -6,6 +6,8 @@ using Godot;
 public partial class CarScene: Node3D
 {
 
+	public delegate void CharacterBodyCollided(CharacterBody3D characterBody, Vector3 ownVelocity);
+	public event CharacterBodyCollided OnCharacterBodyCollided;
 	public RigidBody3D rb;
 
 	private List<RaycastWheel> raycastWheels = []; 
@@ -146,6 +148,15 @@ public partial class CarScene: Node3D
 		AddChild(body);
 
 		rb = new RigidBody3D();
+		rb.ContactMonitor = true;
+		rb.MaxContactsReported = 2;
+		rb.BodyEntered += (body) =>
+		{
+			if (body is CharacterBody3D)
+			{
+				OnCharacterBodyCollided?.Invoke((body as CharacterBody3D), rb.LinearVelocity);	
+			}
+		};
 		rb.CollisionLayer = rbPhysicsLayer;
 		rb.CollisionMask = rbPhysicsLayer | staticPhysicsLayer;
 		rb.Mass = carParameters.mass;
@@ -460,7 +471,7 @@ public partial class CarScene: Node3D
 			{
 				
 				rb.ApplyForce(accellForce, forcePos);
-				DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel + accellForce/rb.Mass, Colors.RebeccaPurple);
+				// DebugDraw3D.DrawLine(centerOfWheel, centerOfWheel + accellForce/rb.Mass, Colors.RebeccaPurple);
 			}
 		}
 

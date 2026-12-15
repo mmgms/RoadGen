@@ -30,8 +30,13 @@ public partial class CharacterScene: Node3D
 
 	private Event vehicleMount = new Event("VehicleMount");
 	private Event vehicleDisMount = new Event("VehicleDisMount");
+	private Event rbImpact = new Event("rbImpact");
+	private Event ragdollRecovery = new Event("ragdollRecovery");
 
-	public CharacterScene(Node3D parent, Transform3D transform, Color characterColor, CharacterParameters parameters, uint staticPhysicsLayer, uint characterPhysicsLayer)
+	private Node3D ragdollParent;
+	private float minCollidingRbVelocityToRagdoll = 5;
+
+	public CharacterScene(Node3D parent, Transform3D transform, Color characterColor, CharacterParameters parameters, uint staticPhysicsLayer, uint rbPhysicsLayer, uint characterPhysicsLayer)
 	{
 		this.Transform = transform;
 		parent.AddChild(this);
@@ -40,7 +45,7 @@ public partial class CharacterScene: Node3D
 
 		characterBody = new CharacterBody3D();
 		characterBody.CollisionLayer = characterPhysicsLayer;
-		characterBody.CollisionMask = staticPhysicsLayer;
+		characterBody.CollisionMask = staticPhysicsLayer | rbPhysicsLayer;
 
 		gravity = Vector3.Down * 9.81f;
 
@@ -61,6 +66,10 @@ public partial class CharacterScene: Node3D
 		characterHumanoidParameters = new CharacterBuilder.HumanoidParameters(parameters.height, parameters.width, parameters.depth);
 		characterBuilder = CharacterBuilder.buildHumanoid(characterMeshParent, characterHumanoidParameters);
 
+		ragdollParent = new Node3D();
+		AddChild(ragdollParent);
+		characterBuilder.createRagdoll(ragdollParent, rbPhysicsLayer, staticPhysicsLayer);
+
 		foreach (var child in GenericUtils.NodeUtilities.FindChildren(characterMeshParent, (x) => x is MeshInstance3D))
 		{
 			(child as MeshInstance3D).MaterialOverride = new StandardMaterial3D{AlbedoColor = characterColor};
@@ -71,6 +80,7 @@ public partial class CharacterScene: Node3D
 			onProcessAction = (delta) =>
 			{
 				PhysicsUtils.CharacterBody.applyVelocity(characterBody, delta, lastDesiredMovementDirection * parameters.speed, gravity, parameters.acelleration);
+				
 			}
 		});
 
@@ -81,7 +91,7 @@ public partial class CharacterScene: Node3D
 				this.GlobalPosition = characterBody.GlobalPosition;
 				if (!lastDesiredMovementDirection.IsZeroApprox())
 				{
-					LookAt(this.GlobalPosition + lastDesiredMovementDirection);
+					LookAt(this.GlobalPosition + lastDesiredMovementDirection, null, true);
 				}
 				
 			}
@@ -109,10 +119,44 @@ public partial class CharacterScene: Node3D
 			}
 		});
 
-		modeHsm = new CompoundState("Mode", [onFootState, inVehicleState])
+		var ragdollState = new AtomicState("Ragdoll", new StateCallbacks
+		{
+			onEnterAction = () =>
+			{
+				characterBuilder.setRagdollToMeshes();
+				characterBuilder.activateRagdoll();
+				characterBuilder.getInfo(characterBuilder.hipId).rb.ApplyCentralImpulse(lastImpactVelocity);
+			},
+			onProcessAction = (delta) =>
+			{
+				characterBuilder.setMeshesToRagdoll();
+				GlobalPosition = characterBuilder.getNode(characterBuilder.hipId).GlobalPosition;	
+			},
+			onExitAction = () =>
+			{
+				characterBuilder.deactivateRagdoll();
+			}
+		});
+
+		modeHsm = new CompoundState("Mode", [onFootState, inVehicleState, ragdollState])
 			.addTransition(onFootState.getId(), inVehicleState.getId(), vehicleMount)
-			.addTransition(inVehicleState.getId(), onFootState.getId(), vehicleDisMount);
+			.addTransition(inVehicleState.getId(), onFootState.getId(), vehicleDisMount)
+
+			.addTransition(onFootState.getId(), ragdollState.getId(), rbImpact)
+			.addTransition(ragdollState.getId(), onFootState.getId(), ragdollRecovery);
 	}
+
+	private Vector3 lastImpactVelocity;
+	public void setRbImpact(Vector3 velocity)
+	{
+		if (!(velocity.Length() > minCollidingRbVelocityToRagdoll))
+		{
+			return;
+		}
+		lastImpactVelocity = velocity;
+		modeHsm.handleEvent(rbImpact);
+	}
+
 	private Vector3 lastDesiredMovementDirection;
 	public void setDesiredMovementDirection(Vector3 val)
 	{

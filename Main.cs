@@ -443,6 +443,9 @@ public partial class Main : Node3D
 
 			playerCarTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
+		playerCarScene.OnCharacterBodyCollided += applyImpactVelocityToCharacterScene;
+
+
 		carScenes.Add(playerCarScene);
 
 		foreach (var child in GenericUtils.NodeUtilities.FindChildren(playerCarScene, (x) => x is MeshInstance3D))
@@ -498,8 +501,12 @@ public partial class Main : Node3D
 		var playerCharacterTransform = playerCarTransform.Translated(Vector3.Left * 5);
 
 		var playerCharacterParameters = new CharacterScene.CharacterParameters();
-		playerCharacter = new CharacterScene(this, playerCharacterTransform, characterColor, playerCharacterParameters, staticLayer | rbLayer, characterLayer);
+		playerCharacter = new CharacterScene(this, playerCharacterTransform, characterColor, playerCharacterParameters, staticLayer , rbLayer, characterLayer);
 		characters.Add(playerCharacter);
+
+		var testCharacterTransform = playerCarTransform.Translated(Vector3.Forward * 5);
+		var testCharacter = new CharacterScene(this, testCharacterTransform, characterColor, playerCharacterParameters, staticLayer , rbLayer, characterLayer);
+		characters.Add(testCharacter);
 
 		setupPlayerInputHsm();
 	}
@@ -592,6 +599,11 @@ public partial class Main : Node3D
 	private CharacterScene playerCharacter; 
 	private CarAiSpawner carAiSpawner;
 
+	private void applyImpactVelocityToCharacterScene(CharacterBody3D characterBody, Vector3 velocity)
+	{
+		(characterBody.GetParent() as CharacterScene).setRbImpact(velocity);
+	}
+
 	private CarScene spawnAiCar(
 		Transform3D aiCarTransform,
 		Node3D bodyScene,
@@ -606,6 +618,8 @@ public partial class Main : Node3D
 			bodyScene, collision,
 			aiCarTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
+		
+		aiCar.OnCharacterBodyCollided += applyImpactVelocityToCharacterScene;
 
 		carScenes.Add(aiCar);
 
