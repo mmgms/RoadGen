@@ -1,4 +1,5 @@
 using Godot;
+using HSM;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -12,13 +13,14 @@ public partial class Main : Node3D
 	private String decelerateAction = "decell";
 	private String turnRight = "turnRight";
 	private String turnLeft = "turnLeft";
-
 	private String forwardAction = "forward";
 	private String backAction = "back";
 	private String leftAction = "left";
 	private String rightAction = "right";
 	private String handbrackeAction = "handbrake";
 	private String brackeAction = "brake";
+	private String getInVehicle = "getInVehicle";
+	private String getOutOfVehicle = "getOutOfVehicle";
 	public override void _Ready()
 	{
 		Engine.MaxFps = 60;
@@ -58,6 +60,9 @@ public partial class Main : Node3D
 		InputMap.AddAction(handbrackeAction);
 		InputMap.AddAction(brackeAction);
 
+		InputMap.AddAction(getInVehicle);
+		InputMap.AddAction(getOutOfVehicle);
+
 		var evW = new InputEventKey();
 		evW.Keycode = Key.W;
 		InputMap.ActionAddEvent(forwardAction, evW);
@@ -75,6 +80,9 @@ public partial class Main : Node3D
 		var evShift = new InputEventKey();
 		evShift.Keycode = Key.Shift;
 
+		var evF = new InputEventKey();
+		evF.Keycode = Key.F;
+
 		InputMap.ActionAddEvent(rightAction, evD);
 
 		InputMap.ActionAddEvent(accelerateAction, evW);
@@ -85,6 +93,9 @@ public partial class Main : Node3D
 
 		InputMap.ActionAddEvent(handbrackeAction, evShift);
 		InputMap.ActionAddEvent(brackeAction, evSpace);
+
+		InputMap.ActionAddEvent(getInVehicle, evF);
+		InputMap.ActionAddEvent(getOutOfVehicle, evF);
 	}
 
 
@@ -96,22 +107,26 @@ public partial class Main : Node3D
 
 	private Color asphaltColor = Colors.Gray;
 	private Color carColor = Colors.LightGray;
+	private Color characterColor = Colors.LightGray;
 	private Color lineColor = Colors.Yellow;
 	private StandardMaterial3D roadMaterial;
 	private StandardMaterial3D intersectionMaterial;
 	private StandardMaterial3D carMaterial;
 
 	private Camera3D topDownCamera;
-	private Camera3D carFollowCamera;
+	private Camera3D playerFollowCamera;
 
-	private CarCameraController carCameraController;
+	private FollowCameraController playerCameraController;
 
 	private CarScene playerCarScene;
 
 	private List<CarScene> carScenes = [];
+	private List<CharacterScene> characters = [];
 
 	private uint staticLayer = 0b1;
+	private uint characterLayer = 0b10;
 	private uint rbLayer = 0b100;
+	private uint interactableLayer = 0b1000;
 
 	public struct RoadWaypoint
 	{
@@ -254,8 +269,10 @@ public partial class Main : Node3D
 
 		// addTestRoad ([new Vector3(-2, 0, 0), new Vector3(-1, 0, 0)]);
 
+
 		var seed = 1532414109;
 		// seed = System.Environment.TickCount;
+
 
 		GD.Print(seed);
 		var random = new Random(seed);
@@ -287,6 +304,7 @@ public partial class Main : Node3D
 			// 	RoadNetworkGenerator.roadRadiusFromWidth(piece.width) * 0.1f, piece.debugColor, piece.debugColor, 1000);
 
 
+
 			var (curve, mesh) = addTestRoad(piece.curvePoints, piece.width);
 			roadPieceToCurve[piece] = curve;
 		}
@@ -294,6 +312,7 @@ public partial class Main : Node3D
 		foreach (var intersection in network.roadIntersections)
 		{
 			// DebugDraw3D.DrawSphere(intersection.position, intersection.radius * 0.1f, Colors.RebeccaPurple, 1000);
+
 
 
 			var intersectionInfo = new RoadBuilder.Intersection();
@@ -394,6 +413,7 @@ public partial class Main : Node3D
 		// rampMesh.CreateConvexCollision();
 
 
+
 		var allMapCamera = new Camera3D();
 		AddChild(allMapCamera);
 
@@ -412,16 +432,17 @@ public partial class Main : Node3D
 		carParameters.frontWheelsWidthPercOffset = 0.9f;
 		carParameters.backWheelsWidthPercOffset = 0.9f;
 
-		carParameters.frontWheelsLenOffset = meshParams.middleLPerc * meshParams.length/2 + meshParams.frontLPerc * meshParams.length/2;
-		carParameters.backWheelsLenOffset = meshParams.middleLPerc * meshParams.length/2 + meshParams.backLPerc * meshParams.length/2;
+		carParameters.frontWheelsLenOffset = meshParams.middleLPerc * meshParams.length / 2 + meshParams.frontLPerc * meshParams.length / 2;
+		carParameters.backWheelsLenOffset = meshParams.middleLPerc * meshParams.length / 2 + meshParams.backLPerc * meshParams.length / 2;
 
 		var (carMeshNode, carCollisionShape) = CarBuilder.generate(meshParams);
 
-		var playerTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
+		var playerCarTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
 		playerCarScene = new CarScene(this,
-			carMeshNode, carCollisionShape,  
-			playerTransform,
-			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
+			carMeshNode, carCollisionShape,
+
+			playerCarTransform,
+			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
 		carScenes.Add(playerCarScene);
 
 		foreach (var child in GenericUtils.NodeUtilities.FindChildren(playerCarScene, (x) => x is MeshInstance3D))
@@ -434,10 +455,11 @@ public partial class Main : Node3D
 		var playerCarVisibilityRange = 70;
 
 		carAiSpawner = new CarAiSpawner(numOfAiCarToSpawn, maxSpawnRange, playerCarVisibilityRange, random,
-			getPlayerPosition: () => playerCarScene.GlobalPosition, 
+			getPlayerPosition: () => playerCarScene.GlobalPosition,
+
 			getPossibleSpawnTransforms: (pos, range) =>
 			{
-				return findWaypointsInRadius(pos, range).Select((w) => new Transform3D(Basis.LookingAt(-w.direction, Vector3.Up), w.position + Vector3.Up * carParameters.height/2));
+				return findWaypointsInRadius(pos, range).Select((w) => new Transform3D(Basis.LookingAt(-w.direction, Vector3.Up), w.position + Vector3.Up * carParameters.height / 2));
 			},
 			spawnCar: (t) =>
 			{
@@ -463,15 +485,111 @@ public partial class Main : Node3D
 
 		// carCameraController = new CarCameraController(testAiCar);
 
-		carCameraController = new CarCameraController(playerCarScene);
 
-		carFollowCamera = carCameraController.camera;
-		carFollowCamera.MakeCurrent();
+		playerCameraController = new FollowCameraController(playerCarScene);
+
+		playerFollowCamera = playerCameraController.camera;
+		playerFollowCamera.MakeCurrent();
 		processAi = true;
 		// allMapCamera.MakeCurrent();
 		// topDownCamera.MakeCurrent();
+
+
+		var playerCharacterTransform = playerCarTransform.Translated(Vector3.Left * 5);
+
+		var playerCharacterParameters = new CharacterScene.CharacterParameters();
+		playerCharacter = new CharacterScene(this, playerCharacterTransform, characterColor, playerCharacterParameters, staticLayer | rbLayer, characterLayer);
+		characters.Add(playerCharacter);
+
+		setupPlayerInputHsm();
 	}
 
+	private CarScene findClosestCar(Vector3 position, float radius = 2.0f)
+	{
+		var res = PhysicsUtils.Queries.CollectAreasInRadius3D(spaceState3D, position, interactableLayer, radius);
+		if (res.Count == 0)
+		{
+			return null;
+		}
+		return res.Select((x) => x.GetParent() as CarScene).OrderBy((x) => x.GlobalPosition.DistanceTo(position)).First();
+	}
+
+	private void setupPlayerInputHsm()
+	{
+
+		var mountVehicle = new Event("Mount");
+		var disMountVehicle = new Event("DisMount");
+
+		var onFootState = new AtomicState("On Foot", new StateCallbacks
+		{
+			onEnterAction = () =>
+			{
+				playerCameraController.setTarget(playerCharacter);	
+			},
+			onProcessAction = (delta) =>
+			{
+				var desiredDirection2d = Input.GetVector(leftAction, rightAction, forwardAction, backAction);
+				var desiredDirection3d = playerFollowCamera.Basis.X * desiredDirection2d.X + (playerFollowCamera.Basis.Z * new Vector3(1, 0, 1)).Normalized() * desiredDirection2d.Y;
+				playerCharacter.setDesiredMovementDirection(desiredDirection3d);
+			},
+			onHandleEventAction = (e) =>
+			{
+				if (e.Equals(unhandledInputEvent))
+				{
+					if (lastUnhandledIput.IsActionPressed(getInVehicle))
+					{
+						var closestCar = findClosestCar(playerCharacter.GlobalPosition);
+						if (closestCar == null)
+						{
+							return;
+						}
+						aiControllers.RemoveAll((x) => x.carScene == closestCar);
+						playerCarScene = closestCar;
+						playerCharacter.setInVehicle(playerCarScene, playerCarScene.getDriverTransform());
+						playerModeHsm.handleEvent(mountVehicle);
+					} 
+				}
+			}
+		});
+
+		var inVehicleState = new AtomicState("InVehicle", new StateCallbacks
+		{
+			onEnterAction = () =>
+			{
+				playerCameraController.setTarget(playerCarScene);	
+			},
+			onProcessAction = (delta) =>
+			{
+				var carAccellInput = Input.GetAxis(decelerateAction, accelerateAction);
+				var turnInput = Input.GetAxis(turnRight, turnLeft);
+				playerCarScene.setMotorInput(carAccellInput);
+				playerCarScene.setTurnInput(turnInput);
+				playerCarScene.setHandBrake(Input.IsActionPressed(handbrackeAction));
+				playerCarScene.setBrake(Input.IsActionPressed(brackeAction));
+			},
+			onHandleEventAction = (e) =>
+			{
+				if (e.Equals(unhandledInputEvent))
+				{
+					if (lastUnhandledIput.IsActionPressed(getOutOfVehicle))
+					{
+						playerCharacter.setOutOfVehicle(playerCarScene.getDismountTransform());
+						playerModeHsm.handleEvent(disMountVehicle);	
+					} 
+				}
+			}
+		});
+
+		playerModeHsm = new CompoundState("Player Mode", [onFootState, inVehicleState])
+			.addTransition(onFootState.getId(), inVehicleState.getId(), mountVehicle)
+			.addTransition(inVehicleState.getId(), onFootState.getId(), disMountVehicle);
+		playerModeHsm.enterInitial();
+	}
+
+
+	private CompoundState playerModeHsm;
+
+	private CharacterScene playerCharacter; 
 	private CarAiSpawner carAiSpawner;
 
 	private CarScene spawnAiCar(
@@ -487,7 +605,7 @@ public partial class Main : Node3D
 		var aiCar = new CarScene(this, 
 			bodyScene, collision,
 			aiCarTransform,
-			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer);
+			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
 
 		carScenes.Add(aiCar);
 
@@ -786,21 +904,21 @@ public partial class Main : Node3D
 			return;
 		}
 
-		carCameraController.process(delta);
+		playerCameraController.process(delta);
+
+		playerModeHsm.onProcess(delta);
 
 		// var dir = Input.GetVector(leftAction, rightAction, forwardAction, backAction);
 		// DebugDraw2D.SetText("dir", dir.ToString());
 
-		var carAccellInput = Input.GetAxis(decelerateAction, accelerateAction);
-		var turnInput = Input.GetAxis(turnRight, turnLeft);
-		playerCarScene.setMotorInput(carAccellInput);
-		playerCarScene.setTurnInput(turnInput);
-		playerCarScene.setHandBrake(Input.IsActionPressed(handbrackeAction));
-		playerCarScene.setBrake(Input.IsActionPressed(brackeAction));
-
 		foreach (var car in carScenes)
 		{
 			car.process(delta);
+		}
+
+		foreach (var character in characters)
+		{
+			character.process(delta);
 		}
 
 		topDownCamera.GlobalPosition = new Vector3(
@@ -824,14 +942,19 @@ public partial class Main : Node3D
 		process((float)delta);
 	}
 
+	private Event unhandledInputEvent = new Event("UnhandledInput");
+	private InputEvent lastUnhandledIput;
+
 	public override void _UnhandledInput(InputEvent e)
 	{
-		if (carCameraController == null)
+		if (playerCameraController == null)
 		{
 			return;
 		}
 
-		carCameraController.handleInput(e);
+		playerCameraController.handleInput(e);
+		lastUnhandledIput = e;
+		playerModeHsm.handleEvent(unhandledInputEvent);
 	}
 
 

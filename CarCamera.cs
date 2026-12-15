@@ -1,6 +1,6 @@
 using Godot;
 
-public class CarCameraController
+public class FollowCameraController
 {
 	
 	public float minDistance = 4.0f;
@@ -12,7 +12,7 @@ public class CarCameraController
 	public Node3D pivot;
 	private Node3D target;
 
-	public CarCameraController(Node3D target, float cameraSensibility = 0.002f)
+	public FollowCameraController(Node3D target, float cameraSensibility = 0.002f)
 	{
 		this.cameraSensibility = cameraSensibility;
 		camera = new Camera3D();
@@ -26,7 +26,12 @@ public class CarCameraController
 		this.target = target;
 	}
 
-		public void handleInput(InputEvent e)
+	public void setTarget(Node3D target)
+	{
+		this.target = target;
+	}
+
+	public void handleInput(InputEvent e)
 	{
 		if (e is InputEventMouseMotion mouseMotion)
 		{

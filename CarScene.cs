@@ -124,14 +124,15 @@ public partial class CarScene: Node3D
 	public CarParameters carParameters;
 
 	private float forwardSpeed;
-	public CarScene(Node3D parent,
+	public CarScene(
+		Node3D parent,
 		Node3D bodyScene,
 		CollisionShape3D collision,
 		Transform3D transform, 
 		CarParameters carParameters, 
 		WheelParameters frontWheelParameters, 
 		WheelParameters backWheelParameters, 
-		uint staticPhysicsLayer, uint rbPhysicsLayer)
+		uint staticPhysicsLayer, uint rbPhysicsLayer, uint interactableLayer)
 	{
 		this.GlobalTransform = transform;
 		this.staticPhysicsLayer = staticPhysicsLayer;
@@ -202,6 +203,19 @@ public partial class CarScene: Node3D
 
 			}
 		}
+
+		var interactableArea = new Area3D();
+		interactableArea.CollisionLayer = interactableLayer; 
+		interactableArea.CollisionMask = 0b0;
+
+		var shape = new SphereShape3D{Radius = carParameters.width};
+		var collisionShape = new CollisionShape3D();
+		collisionShape.Shape = shape;
+
+		interactableArea.AddChild(collisionShape);
+		this.AddChild(interactableArea);
+
+
 	}
 
 	private static MeshInstance3D addWheelMesh(Node3D parent, float wheelRadius, float wheelHeight, float restDistance)
@@ -308,6 +322,16 @@ public partial class CarScene: Node3D
 		{
 			wheel.isBraking = val;
 		}
+	}
+
+	public Transform3D getDismountTransform()
+	{
+		return GlobalTransform.TranslatedLocal(Vector3.Left * carParameters.width /2 * 1.5f);
+	}
+
+	public Transform3D getDriverTransform()
+	{
+		return Transform3D.Identity.TranslatedLocal(Vector3.Right * carParameters.width /4);
 	}
 
 	private void steeringRotation(float delta)
