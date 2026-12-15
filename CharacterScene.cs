@@ -17,9 +17,9 @@ public partial class CharacterScene: Node3D
 	}
 
 	private CharacterParameters characterParameters;
-	private CharacterBuilder.HumanoidParameters characterHumanoidParameters;
+	private CharacterBuilder.HumanoidParameters humanoidParameters;
 	private CharacterBody3D characterBody;
-	private Node3D characterMeshParent;
+	private Node3D modelRoot;
 
 	private CharacterBuilder characterBuilder;
 
@@ -55,22 +55,31 @@ public partial class CharacterScene: Node3D
 		collisionShape.Shape = shape;
 
 		characterBody.AddChild(collisionShape);
+		collisionShape.Translate(Vector3.Up * shape.Height/2);
 
 		AddChild(characterBody);
 		characterBody.TopLevel = true;
 
-		characterMeshParent = new Node3D();
+		modelRoot = new Node3D();
 
-		AddChild(characterMeshParent);
+		AddChild(modelRoot);
 
-		characterHumanoidParameters = new CharacterBuilder.HumanoidParameters(parameters.height, parameters.width, parameters.depth);
-		characterBuilder = CharacterBuilder.buildHumanoid(characterMeshParent, characterHumanoidParameters);
+		var	modelCom = new Node3D();
+		modelRoot.AddChild(modelCom);
+		modelRoot.TopLevel = true;
+
+		humanoidParameters = new CharacterBuilder.HumanoidParameters(parameters.height, parameters.width, parameters.depth);
+		
+		modelCom.Translate(Vector3.Up * humanoidParameters.getComHeight());
+
+		characterBuilder = CharacterBuilder.buildHumanoid(modelCom, humanoidParameters);
 
 		ragdollParent = new Node3D();
 		AddChild(ragdollParent);
+		ragdollParent.TopLevel = true; 
 		characterBuilder.createRagdoll(ragdollParent, rbPhysicsLayer, staticPhysicsLayer);
 
-		foreach (var child in GenericUtils.NodeUtilities.FindChildren(characterMeshParent, (x) => x is MeshInstance3D))
+		foreach (var child in GenericUtils.NodeUtilities.FindChildren(modelRoot, (x) => x is MeshInstance3D))
 		{
 			(child as MeshInstance3D).MaterialOverride = new StandardMaterial3D{AlbedoColor = characterColor};
 		}
@@ -89,9 +98,10 @@ public partial class CharacterScene: Node3D
 			onProcessAction = (delta) =>
 			{
 				this.GlobalPosition = characterBody.GlobalPosition;
+				modelRoot.GlobalPosition = characterBody.GlobalPosition;
 				if (!lastDesiredMovementDirection.IsZeroApprox())
 				{
-					LookAt(this.GlobalPosition + lastDesiredMovementDirection, null, true);
+					modelRoot.LookAt(this.GlobalPosition + lastDesiredMovementDirection, null, true);
 				}
 				
 			}
@@ -104,6 +114,14 @@ public partial class CharacterScene: Node3D
 			onProcessAction = (delta) =>
 			{
 				movementHsm.onProcess(delta);
+				if (characterBody.Velocity.Length() > 0)
+				{
+					walkAnimation(delta);
+				}
+				else
+				{
+					idleAnimation(delta);
+				}
 			}
 		});
 		var inVehicleState = new AtomicState("In Vehicle", new StateCallbacks
@@ -111,6 +129,7 @@ public partial class CharacterScene: Node3D
 			onProcessAction = (delta) =>
 			{
 				this.GlobalTransform = lastVehicle.GlobalTransform * vehicleLocalTransform;
+				modelRoot.GlobalTransform = this.GlobalTransform;
 			},
 			onExitAction = () =>
 			{
@@ -121,7 +140,7 @@ public partial class CharacterScene: Node3D
 
 		var ragdollState = new AtomicState("Ragdoll", new StateCallbacks
 		{
-			onEnterAction = () =>
+			onEnterAction = async () =>
 			{
 				characterBuilder.setRagdollToMeshes();
 				characterBuilder.activateRagdoll();
@@ -184,4 +203,76 @@ public partial class CharacterScene: Node3D
 	{
 		modeHsm.onProcess(delta);
 	}
+
+	public Vector3 getIdleLegTargetPosition(Vector3 dir)
+	{
+		return modelRoot.GlobalTransform * (Vector3.Zero + dir * humanoidParameters.hipWidth/2);
+	}
+
+	public Vector3 getWalkLegTargetPosition(Vector3 dir, float time, float freq, float maxAmp, float phaseOff)
+	{
+		return modelRoot.GlobalTransform * 
+			(Vector3.Zero + dir * humanoidParameters.hipWidth/2 + Vector3.Up * maxAmp * Mathf.Abs(Mathf.Sin(time * Mathf.Tau * freq + phaseOff)));
+	}
+
+
+	public Vector3 getIdleLegPolePosition(Vector3 dir)
+	{
+		return modelRoot.GlobalTransform * 
+			(Vector3.Zero + dir * humanoidParameters.hipWidth/2 + Vector3.Up * humanoidParameters.lowerLegLength + Vector3.Back);
+	}
+
+	public Vector3 getIdleArmPolePosition(Vector3 dir)
+	{
+		return characterBuilder.getNode(characterBuilder.hipId).GlobalTransform * 
+			(Vector3.Up * humanoidParameters.torsoLength / 2 + dir * (humanoidParameters.hipWidth*3/2) * 2 + Vector3.Forward);
+	}
+
+
+	public float idleFreq = 0.5f;
+	public float currentTime = 0f;
+	public void idleAnimation(float delta)
+	{
+		currentTime += delta;
+		var ampl = humanoidParameters.hipLength/4;
+		var offset = ampl * (Mathf.Sin(Mathf.Tau * idleFreq * currentTime)-1);
+		
+		characterBuilder.moveBoneLocal(characterBuilder.hipId, Vector3.Up * offset );
+		
+		foreach (var dir in new List<Vector3>{Vector3.Left, Vector3.Right })
+		{
+			var upperLeg = dir.X > 0 ? characterBuilder.upperRightLegId : characterBuilder.upperLeftLegId; 
+			var lowerLeg = dir.X > 0 ? characterBuilder.lowerRightLegId : characterBuilder.lowerLeftLegId; 
+			characterBuilder.moveToTarget(
+				upperLeg, 
+				lowerLeg, 
+				getIdleLegTargetPosition(dir),
+				getIdleLegPolePosition(dir));
+		}
+
+	}
+
+	public void walkAnimation(float delta)
+	{
+		var walkFreq = 0.05f * characterBody.Velocity.Length();
+		currentTime += delta;
+		var ampl = humanoidParameters.hipLength/4;
+		// var offset = ampl * (Mathf.Sin(Mathf.Tau * walkFreq * currentTime)-1);
+		
+		characterBuilder.moveBoneLocal(characterBuilder.hipId, - Vector3.Up * ampl );
+		
+		foreach (var dir in new List<Vector3>{Vector3.Left, Vector3.Right })
+		{
+			var upperLeg = dir.X > 0 ? characterBuilder.upperRightLegId : characterBuilder.upperLeftLegId; 
+			var lowerLeg = dir.X > 0 ? characterBuilder.lowerRightLegId : characterBuilder.lowerLeftLegId; 
+			var phaseOff = dir.X > 0 ? 0 : Mathf.Pi/2;
+			characterBuilder.moveToTarget(
+				upperLeg, 
+				lowerLeg, 
+				getWalkLegTargetPosition(dir, currentTime, walkFreq, humanoidParameters.lowerLegLength/2, phaseOff),
+				getIdleLegPolePosition(dir));
+		}
+	}
+
+
 }
