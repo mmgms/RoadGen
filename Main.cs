@@ -186,6 +186,7 @@ public partial class Main : Node3D
 	private class GeneratedCarInfo
 	{
 		public CarScene.CarParameters carParameters;
+		public CarBuilder.CarGenerationParameters carGenerationParameters;
 		public Node3D scene;
 		public CollisionShape3D shape;
 		public CarScene.WheelParameters frontWheelParameters;
@@ -229,6 +230,7 @@ public partial class Main : Node3D
 		var info = new GeneratedCarInfo
 		{
 			carParameters = carParameters,
+			carGenerationParameters = meshParams,
 			scene = carMeshNode,
 			shape = carCollisionShape,
 			frontWheelParameters = frontWheelParameters,
@@ -242,6 +244,11 @@ public partial class Main : Node3D
 
 	private async Task testRoadNetwork()
 	{
+		var enviroment = new Godot.Environment();
+		enviroment.SsaoEnabled = true;
+		var worldEnviroment = new Godot.WorldEnvironment();
+		worldEnviroment.Environment = enviroment;
+		AddChild(worldEnviroment);
 		spaceState3D = GetWorld3D().DirectSpaceState;
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -424,23 +431,23 @@ public partial class Main : Node3D
 		var frontWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveFrontWheels();
 		var backWheelParameters = new CarScene.WheelParameters().createDefaultGripCurveBackWheels();
 
-		var meshParams = new CarBuilder.CarGenerationParameters();
-		meshParams.height = carParameters.height;
-		meshParams.length = carParameters.length;
-		meshParams.width = carParameters.width;
+		var carGenerationParams = new CarBuilder.CarGenerationParameters();
+		carGenerationParams.height = carParameters.height;
+		carGenerationParams.length = carParameters.length;
+		carGenerationParams.width = carParameters.width;
 
 		carParameters.frontWheelsWidthPercOffset = 0.9f;
 		carParameters.backWheelsWidthPercOffset = 0.9f;
 
-		carParameters.frontWheelsLenOffset = meshParams.middleLPerc * meshParams.length / 2 + meshParams.frontLPerc * meshParams.length / 2;
-		carParameters.backWheelsLenOffset = meshParams.middleLPerc * meshParams.length / 2 + meshParams.backLPerc * meshParams.length / 2;
+		carParameters.frontWheelsLenOffset = carGenerationParams.middleLPerc * carGenerationParams.length / 2 + carGenerationParams.frontLPerc * carGenerationParams.length / 2;
+		carParameters.backWheelsLenOffset = carGenerationParams.middleLPerc * carGenerationParams.length / 2 + carGenerationParams.backLPerc * carGenerationParams.length / 2;
 
-		var (carMeshNode, carCollisionShape) = CarBuilder.generate(meshParams);
+		var (carMeshNode, carCollisionShape) = CarBuilder.generate(carGenerationParams);
 
 		var playerCarTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
 		playerCarScene = new CarScene(this,
 			carMeshNode, carCollisionShape,
-
+			carGenerationParams,
 			playerCarTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
 		playerCarScene.OnCharacterBodyCollided += applyImpactVelocityToCharacterScene;
@@ -468,7 +475,9 @@ public partial class Main : Node3D
 			{
 
 				var randomCarInfo = GenericUtils.RandomUtils.PickRandom(random, generatedCarInfos);
-				return spawnAiCar(t, randomCarInfo.scene, randomCarInfo.shape, random, randomCarInfo.carParameters, randomCarInfo.frontWheelParameters, randomCarInfo.backWheelParameters);
+				return spawnAiCar(t, randomCarInfo.scene, randomCarInfo.shape, random, 
+					randomCarInfo.carParameters, randomCarInfo.carGenerationParameters, 
+					randomCarInfo.frontWheelParameters, randomCarInfo.backWheelParameters);
 			},
 			despawnCar: (c) =>
 			{
@@ -552,7 +561,15 @@ public partial class Main : Node3D
 						}
 						aiControllers.RemoveAll((x) => x.carScene == closestCar);
 						playerCarScene = closestCar;
-						playerCharacter.setInVehicle(playerCarScene, playerCarScene.getDriverTransform());
+						var poseInfo = new CharacterScene.VehiclePoseInformation
+						{
+							hipLocalTransform = playerCarScene.getDriverLocalHipTransform(),
+							lfootLocalPosition = playerCarScene.getDriverLocalLFootPos(),
+							rfootLocalPosition = playerCarScene.getDriverLocalRFootPos(),
+							lHandLocalPosition = playerCarScene.getDriverLocalLHandPos(),
+							rHandLocalPosition = playerCarScene.getDriverLocalRHandPos(),
+						};
+						playerCharacter.setInVehicle(playerCarScene, poseInfo);
 						playerModeHsm.handleEvent(mountVehicle);
 					} 
 				}
@@ -611,11 +628,12 @@ public partial class Main : Node3D
 
 		Random random,
 		CarScene.CarParameters carParameters, 
+		CarBuilder.CarGenerationParameters carGenerationParameters, 
 		CarScene.WheelParameters frontWheelParameters, 
 		CarScene.WheelParameters backWheelParameters)
 	{
 		var aiCar = new CarScene(this, 
-			bodyScene, collision,
+			bodyScene, collision, carGenerationParameters,
 			aiCarTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
 		

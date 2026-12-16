@@ -124,18 +124,21 @@ public partial class CarScene: Node3D
 	}
 
 	public CarParameters carParameters;
+	public CarBuilder.CarGenerationParameters carGenerationParameters;
 
 	private float forwardSpeed;
 	public CarScene(
 		Node3D parent,
 		Node3D bodyScene,
 		CollisionShape3D collision,
+		CarBuilder.CarGenerationParameters carGenerationParameters,
 		Transform3D transform, 
 		CarParameters carParameters, 
 		WheelParameters frontWheelParameters, 
 		WheelParameters backWheelParameters, 
 		uint staticPhysicsLayer, uint rbPhysicsLayer, uint interactableLayer)
 	{
+
 		this.GlobalTransform = transform;
 		this.staticPhysicsLayer = staticPhysicsLayer;
 		this.rbPhysicsLayer = rbPhysicsLayer;
@@ -143,6 +146,7 @@ public partial class CarScene: Node3D
 		parent.AddChild(this);
 
 		this.carParameters = carParameters;
+		this.carGenerationParameters = carGenerationParameters;
 
 		var body = bodyScene.Duplicate();
 		AddChild(body);
@@ -340,9 +344,52 @@ public partial class CarScene: Node3D
 		return GlobalTransform.TranslatedLocal(Vector3.Left * carParameters.width /2 * 1.5f);
 	}
 
-	public Transform3D getDriverTransform()
+	public Transform3D getDriverLocalHipTransform()
 	{
-		return Transform3D.Identity.TranslatedLocal(Vector3.Right * carParameters.width /4);
+		var frontSideLen = carGenerationParameters.length * carGenerationParameters.frontLPerc;
+		var middleSideLen = carGenerationParameters.length * carGenerationParameters.middleLPerc;
+		var backSideLen = carGenerationParameters.length * carGenerationParameters.backLPerc;
+
+		var frontSideHeight = carGenerationParameters.height * carGenerationParameters.frontHPerc;
+		var middleSideHeight = carGenerationParameters.height * carGenerationParameters.middleHPerc;
+		var roofHeight = carGenerationParameters.height * carGenerationParameters.roofHPerc;
+		var backSideHeight = carGenerationParameters.height * carGenerationParameters.backHPerc;
+
+		var middleSideWidth = carGenerationParameters.width;
+
+		return Transform3D.Identity.TranslatedLocal(new Vector3(middleSideWidth/4, 0, middleSideLen/8));
+	}
+	public Vector3 getDriverFootPos(float side)
+	{
+		var middleSideHeight = carGenerationParameters.height * carGenerationParameters.middleHPerc;
+		var middleSideLen = carGenerationParameters.length * carGenerationParameters.middleLPerc;
+		var middleSideWidth = carGenerationParameters.width;
+		return new Vector3(middleSideWidth/4 + side * middleSideWidth/5, - middleSideHeight/2, middleSideLen/4 + middleSideLen/2);
+	}
+
+	public Vector3 getDriverLocalWheelPos(float side)
+	{
+		var middleSideHeight = carGenerationParameters.height * carGenerationParameters.middleHPerc;
+		var middleSideLen = carGenerationParameters.length * carGenerationParameters.middleLPerc;
+		var middleSideWidth = carGenerationParameters.width;
+		return new Vector3(middleSideWidth/4 + side * middleSideWidth/5, middleSideHeight/2, middleSideLen/2);
+	}
+	public Vector3 getDriverLocalLFootPos()
+	{
+		return getDriverFootPos(-1);
+	}
+	public Vector3 getDriverLocalRFootPos()
+	{
+		return getDriverFootPos(1);
+	}
+
+	public Vector3 getDriverLocalLHandPos()
+	{
+		return getDriverLocalWheelPos(-1);
+	}
+	public Vector3 getDriverLocalRHandPos()
+	{
+		return getDriverLocalWheelPos(1);
 	}
 
 	private void steeringRotation(float delta)

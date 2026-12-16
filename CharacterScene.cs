@@ -128,8 +128,33 @@ public partial class CharacterScene: Node3D
 		{
 			onProcessAction = (delta) =>
 			{
-				this.GlobalTransform = lastVehicle.GlobalTransform * vehicleLocalTransform;
+				this.GlobalTransform = lastVehicle.GlobalTransform * vehiclePoseInfo.hipLocalTransform.Translated(Vector3.Down * humanoidParameters.getComHeight());
 				modelRoot.GlobalTransform = this.GlobalTransform;
+		
+				foreach (var dir in new List<Vector3>{Vector3.Left, Vector3.Right })
+				{
+					var upperLeg = dir.X > 0 ? characterBuilder.upperRightLegId : characterBuilder.upperLeftLegId; 
+					var lowerLeg = dir.X > 0 ? characterBuilder.lowerRightLegId : characterBuilder.lowerLeftLegId; 
+					var target = dir.X > 0 ? vehiclePoseInfo.rfootLocalPosition : vehiclePoseInfo.lfootLocalPosition;
+					characterBuilder.moveToTarget(
+						upperLeg, 
+						lowerLeg, 
+						lastVehicle.GlobalTransform * target,
+						getVehicleLegPolePosition(dir));
+				}
+
+				foreach (var dir in new List<Vector3>{Vector3.Left, Vector3.Right })
+				{
+					var upperArm = dir.X > 0 ? characterBuilder.upperRightArmId : characterBuilder.upperLeftArmId; 
+					var lowerArm = dir.X > 0 ? characterBuilder.lowerRightArmId : characterBuilder.lowerLeftArmId; 
+					var target = dir.X > 0 ? vehiclePoseInfo.rHandLocalPosition : vehiclePoseInfo.lHandLocalPosition;
+					characterBuilder.moveToTarget(
+						upperArm, 
+						lowerArm, 
+						lastVehicle.GlobalTransform * target,
+						getIdleArmPolePosition(dir));
+				}
+
 			},
 			onExitAction = () =>
 			{
@@ -183,12 +208,20 @@ public partial class CharacterScene: Node3D
 	}
 
 	private Node3D lastVehicle;
-	private Transform3D vehicleLocalTransform;
+	private VehiclePoseInformation vehiclePoseInfo;
 
-	public void setInVehicle(Node3D vehicle, Transform3D localTransform)
+	public struct VehiclePoseInformation
+	{
+		public Transform3D hipLocalTransform;
+		public Vector3 lfootLocalPosition;
+		public Vector3 rfootLocalPosition;
+		public Vector3 lHandLocalPosition;
+		public Vector3 rHandLocalPosition;
+	}
+	public void setInVehicle(Node3D vehicle, VehiclePoseInformation vehiclePoseInfo)
 	{
 		lastVehicle = vehicle;
-		vehicleLocalTransform = localTransform;
+		this.vehiclePoseInfo = vehiclePoseInfo;
 		modeHsm.handleEvent(vehicleMount);
 	}
 
@@ -220,6 +253,12 @@ public partial class CharacterScene: Node3D
 	{
 		return modelRoot.GlobalTransform * 
 			(Vector3.Zero + dir * humanoidParameters.hipWidth/2 + Vector3.Up * humanoidParameters.lowerLegLength + Vector3.Back);
+	}
+
+	public Vector3 getVehicleLegPolePosition(Vector3 dir)
+	{
+		return modelRoot.GlobalTransform * 
+			(Vector3.Zero + dir * humanoidParameters.hipWidth/2 + Vector3.Up * humanoidParameters.getComHeight() + Vector3.Back);
 	}
 
 	public Vector3 getIdleArmPolePosition(Vector3 dir)
