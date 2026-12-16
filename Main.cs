@@ -47,7 +47,6 @@ public partial class Main : Node3D
 			us = Enumerable.Range(0, points).Select((i) => i /((float)points-1)).ToList(),
 			lines = [0, 1, 1, 2, 2, 3, 3, 4]	
 		};
-		profile.us.ForEach((x) => GD.Print($"{x}, "));
 		var extrudeTransforms = GenericUtils.CurveUtils.sampleCurveTransformsTessellateEvenLength(curve3D);
 		// foreach (var transform in extrudeTransforms)
 		// {
@@ -76,12 +75,30 @@ public partial class Main : Node3D
 			profileScaleX.Add(pointX);
 			profileScaleY.Add(pointY);
 		}
-		var mesh = MeshGenerationUtils.generateExtrudedMeshWithProfile(circleProfile, extrudeTransforms, profileScaleX, profileScaleY);
+
+		var colorGradient = new Gradient();
+		var topColor = Colors.Brown;
+		var middleColor = Colors.YellowGreen;
+		var bottomColor = Colors.Black;
+		colorGradient.SetColor(0, topColor);
+		colorGradient.SetColor(1, bottomColor);
+		colorGradient.AddPoint(0.15f, middleColor);
+		colorGradient.AddPoint(0.9f, middleColor);
+		var colorsAlongPath = new List<Color>();
+		foreach (var i in Enumerable.Range(0, extrudeTransforms.Count))
+		{
+			var col = colorGradient.Sample(i/((float)extrudeTransforms.Count));
+			colorsAlongPath.Add(col);
+		}
+
+
+		var mesh = MeshGenerationUtils.generateExtrudedMeshWithProfile(circleProfile, extrudeTransforms, profileScaleX, profileScaleY, colorsAlongPath);
 
 		var meshInstance = new MeshInstance3D();
 		meshInstance.Mesh = mesh;
 		var mat = new StandardMaterial3D{AlbedoTexture = testTexture, CullMode = BaseMaterial3D.CullModeEnum.Disabled};
-		meshInstance.MaterialOverride = mat;
+		var matVcol = new StandardMaterial3D{VertexColorUseAsAlbedo = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled};
+		meshInstance.MaterialOverride = matVcol;
 		AddChild(meshInstance);
 
 		var camera = new Camera3D();

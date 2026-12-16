@@ -35,7 +35,12 @@ public static class MeshGenerationUtils
 
 	}
 	
-	public static Mesh generateExtrudedMeshWithProfile(ExtrudeShape extrudeShape, List<Transform3D> path, List<float> profileX=null, List<float> profileY=null)
+	public static Mesh generateExtrudedMeshWithProfile(ExtrudeShape extrudeShape, 
+		List<Transform3D> path, 
+		List<float> profileX=null, 
+		List<float> profileY=null,
+		List<Color> colorsAlongPath=null
+		)
 	{
 		int vertsInShape = extrudeShape.verts.Count;
 		int segments = path.Count - 1;
@@ -46,6 +51,7 @@ public static class MeshGenerationUtils
 
 		var triangleIndices = new int[triIndexCount];
 		var vertices = new Vector3[vertCount];
+		var colors = new Color[vertCount];
 		var normals = new Vector3[vertCount];
 		var uvs = new Vector2[vertCount];
 		var currLen = 0f;
@@ -76,6 +82,13 @@ public static class MeshGenerationUtils
 				var v = i /((float)edgeLoops);
 				v = currLen;
 				uvs[id] = new Vector2(extrudeShape.us[j], v);
+
+				var vertexColor = Colors.Black;
+				if (colorsAlongPath != null)
+				{
+					vertexColor = colorsAlongPath[i];
+				}
+				colors[id] = vertexColor;
 			}
 		}
 
@@ -104,6 +117,7 @@ public static class MeshGenerationUtils
 		Godot.Collections.Array arrays = [];
 		arrays.Resize((int)Mesh.ArrayType.Max);
 		arrays[(int)Mesh.ArrayType.Vertex] = vertices;
+		arrays[(int)Mesh.ArrayType.Color] = colors;
 		arrays[(int)Mesh.ArrayType.Index] = triangleIndices;
 		arrays[(int)Mesh.ArrayType.Normal] = normals;
 		arrays[(int)Mesh.ArrayType.TexUV] = uvs;
