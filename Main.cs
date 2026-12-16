@@ -25,13 +25,71 @@ public partial class Main : Node3D
 	{
 		Engine.MaxFps = 60;
 
-		// _ = testRoadNetwork();
+		_ = testRoadNetwork();
 
 		// testCarMeshGeneration();
-		_ = testMeshGenerationAsync();
+		// _ = testBananaMeshGenerationAsync();
+		// _ = testCharacterMeshGenerationAsync();
 	}
 
-	public async Task testMeshGenerationAsync()
+	public async Task testCharacterMeshGenerationAsync()
+	{
+		var characterRoot = new Node3D();
+		AddChild(characterRoot);
+		var parameters = new CharacterBuilder.HumanoidParameters();
+
+		var characterBuilder = CharacterBuilder.buildHumanoid(characterRoot, parameters);
+
+		createCharacterMeshes(characterBuilder);
+
+		var camera = new Camera3D();
+		AddChild(camera);
+		camera.Position = Vector3.Back * 5;
+		// camera.RotateX(-Mathf.Pi/2);
+
+	}
+
+	private static void createCharacterMeshes(CharacterBuilder characterBuilder)
+	{
+		var torsoInfo = characterBuilder.getInfo(characterBuilder.torsoId);
+		var torsoMesh = CharacterMeshesGenerator.generateTorso(torsoInfo.bodyPart.size.Y, torsoInfo.bodyPart.size.X, torsoInfo.bodyPart.size.Z);
+		torsoInfo.meshInstance.Mesh = torsoMesh;
+
+		var hipInfo = characterBuilder.getInfo(characterBuilder.hipId);
+		var hipMesh = CharacterMeshesGenerator.generateHip(hipInfo.bodyPart.size.Y, hipInfo.bodyPart.size.X, hipInfo.bodyPart.size.Z);
+		hipInfo.meshInstance.Mesh = hipMesh;
+
+		var neckInfo = characterBuilder.getInfo(characterBuilder.neckId);
+		var neckMesh = CharacterMeshesGenerator.generateNeck(neckInfo.bodyPart.size.Y, neckInfo.bodyPart.size.X, neckInfo.bodyPart.size.Z);
+		neckInfo.meshInstance.Mesh = neckMesh;
+
+		var headInfo = characterBuilder.getInfo(characterBuilder.headId);
+		var headMesh = CharacterMeshesGenerator.generateHead(headInfo.bodyPart.size.Y, headInfo.bodyPart.size.X, headInfo.bodyPart.size.Z);
+		headInfo.meshInstance.Mesh = headMesh;
+
+		var upperLegInfo = characterBuilder.getInfo(characterBuilder.upperRightLegId);
+		var upperLegMesh = CharacterMeshesGenerator.generateLimb(upperLegInfo.bodyPart.size.Z, upperLegInfo.bodyPart.size.Y);
+		upperLegInfo.meshInstance.Mesh = upperLegMesh;
+		characterBuilder.getInfo(characterBuilder.upperLeftLegId).meshInstance.Mesh = upperLegMesh;
+
+		var lowerLegInfo = characterBuilder.getInfo(characterBuilder.lowerRightLegId);
+		var lowerLegMesh = CharacterMeshesGenerator.generateLimb(lowerLegInfo.bodyPart.size.Z, lowerLegInfo.bodyPart.size.Y);
+		lowerLegInfo.meshInstance.Mesh = lowerLegMesh;
+		characterBuilder.getInfo(characterBuilder.lowerLeftLegId).meshInstance.Mesh = lowerLegMesh;
+
+		var upperArmInfo = characterBuilder.getInfo(characterBuilder.upperRightArmId);
+		var upperArmMesh = CharacterMeshesGenerator.generateLimb(upperArmInfo.bodyPart.size.Z, upperArmInfo.bodyPart.size.Y);
+		upperArmInfo.meshInstance.Mesh = upperArmMesh;
+		characterBuilder.getInfo(characterBuilder.upperLeftArmId).meshInstance.Mesh = upperArmMesh;
+
+		var lowerArmInfo = characterBuilder.getInfo(characterBuilder.lowerRightArmId);
+		var lowerArmMesh = CharacterMeshesGenerator.generateLimb(lowerArmInfo.bodyPart.size.Z, lowerArmInfo.bodyPart.size.Y);
+		lowerArmInfo.meshInstance.Mesh = lowerArmMesh;
+		characterBuilder.getInfo(characterBuilder.lowerLeftArmId).meshInstance.Mesh = lowerArmMesh;
+	}
+
+
+	public async Task testBananaMeshGenerationAsync()
 	{
 		var testTexture = await CheckerBoardTextureGenerator.generateAsync(this, new Vector2I(512, 512), Colors.Black, Colors.LightGray);
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -90,7 +148,6 @@ public partial class Main : Node3D
 			var col = colorGradient.Sample(i/((float)extrudeTransforms.Count));
 			colorsAlongPath.Add(col);
 		}
-
 
 		var mesh = MeshGenerationUtils.generateExtrudedMeshWithProfile(circleProfile, extrudeTransforms, profileScaleX, profileScaleY, colorsAlongPath);
 
@@ -594,6 +651,7 @@ public partial class Main : Node3D
 		var playerCharacterParameters = new CharacterScene.CharacterParameters();
 		playerCharacter = new CharacterScene(this, playerCharacterTransform, characterColor, playerCharacterParameters, staticLayer , rbLayer, characterLayer);
 		characters.Add(playerCharacter);
+		createCharacterMeshes(playerCharacter.characterBuilder);
 
 		var testCharacterTransform = playerCarTransform.Translated(Vector3.Forward * 5);
 		var testCharacter = new CharacterScene(this, testCharacterTransform, characterColor, playerCharacterParameters, staticLayer , rbLayer, characterLayer);

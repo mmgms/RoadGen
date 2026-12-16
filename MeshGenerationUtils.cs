@@ -14,7 +14,7 @@ public static class MeshGenerationUtils
 		public static ExtrudeShape createCircle(int segments, float radius)
 		{
 			var shape = new ExtrudeShape();
-			var infos = SpawnUtilities2D.GetCircleSpawnInfo(segments, Vector2.Zero, radius, 0);
+			var infos = SpawnUtilities2D.GetCircleSpawnInfo(segments, Vector2.Zero, radius, 0, -1);
 			foreach (var info in infos)
 			{
 				shape.verts.Add(info.Position);

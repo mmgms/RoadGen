@@ -21,7 +21,7 @@ public partial class CharacterScene: Node3D
 	private CharacterBody3D characterBody;
 	private Node3D modelRoot;
 
-	private CharacterBuilder characterBuilder;
+	public CharacterBuilder characterBuilder;
 
 	private CompoundState movementHsm;
 	private CompoundState modeHsm;
@@ -79,10 +79,10 @@ public partial class CharacterScene: Node3D
 		ragdollParent.TopLevel = true; 
 		characterBuilder.createRagdoll(ragdollParent, rbPhysicsLayer, staticPhysicsLayer);
 
-		foreach (var child in GenericUtils.NodeUtilities.FindChildren(modelRoot, (x) => x is MeshInstance3D))
-		{
-			(child as MeshInstance3D).MaterialOverride = new StandardMaterial3D{AlbedoColor = characterColor};
-		}
+		// foreach (var child in GenericUtils.NodeUtilities.FindChildren(modelRoot, (x) => x is MeshInstance3D))
+		// {
+		// 	(child as MeshInstance3D).MaterialOverride = new StandardMaterial3D{AlbedoColor = characterColor};
+		// }
 
 		var groundedState = new AtomicState("Grounded", new StateCallbacks
 		{
@@ -293,7 +293,7 @@ public partial class CharacterScene: Node3D
 
 	public void walkAnimation(float delta)
 	{
-		var walkFreq = 0.05f * characterBody.Velocity.Length();
+		var walkFreq = 0.5f;
 		currentTime += delta;
 		var ampl = humanoidParameters.hipLength/4;
 		// var offset = ampl * (Mathf.Sin(Mathf.Tau * walkFreq * currentTime)-1);
