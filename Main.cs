@@ -25,9 +25,51 @@ public partial class Main : Node3D
 	{
 		Engine.MaxFps = 60;
 
-		_ = testRoadNetwork();
+		// _ = testRoadNetwork();
 
 		// testCarMeshGeneration();
+		_ = testMeshGenerationAsync();
+	}
+
+	public async Task testMeshGenerationAsync()
+	{
+		var testTexture = await CheckerBoardTextureGenerator.generateAsync(this, new Vector2I(512, 512), Colors.Black, Colors.LightGray);
+		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+		var curve3D = createCurve([Vector3.Zero, Vector3.Forward, Vector3.Forward + Vector3.Left + Vector3.Forward/2]);
+
+		var width = 0.3f;
+		var points = 5;
+		var profile = new MeshGenerationUtils.ExtrudeShape
+		{
+			verts = [Vector2.Left * width, Vector2.Down * width, Vector2.Right* width, Vector2.Up* width, Vector2.Left * width],	
+			normals = [Vector2.Left, Vector2.Up, Vector2.Right, Vector2.Down, Vector2.Left],	
+			us = Enumerable.Range(0, points).Select((i) => i /((float)points-1)).ToList(),
+			lines = [0, 1, 1, 2, 2, 3, 3, 4]	
+		};
+		profile.us.ForEach((x) => GD.Print($"{x}, "));
+		var extrudeTransforms = GenericUtils.CurveUtils.sampleCurveTransformsTessellate(curve3D);
+		// foreach (var transform in extrudeTransforms)
+		// {
+		// 	DebugDraw3D.DrawGizmo(transform, null, false, 1000);
+		// }
+		var mesh = MeshGenerationUtils.generateExtrudedMesh(profile, extrudeTransforms);
+
+		var meshInstance = new MeshInstance3D();
+		meshInstance.Mesh = mesh;
+		var mat = new StandardMaterial3D{AlbedoTexture = testTexture, CullMode = BaseMaterial3D.CullModeEnum.Disabled};
+		meshInstance.MaterialOverride = mat;
+		AddChild(meshInstance);
+
+		var camera = new Camera3D();
+		AddChild(camera);
+		camera.Position = Vector3.Up * 2;
+		camera.RotateX(-Mathf.Pi/2);
+
+		// var testMI = new MeshInstance3D();
+		// testMI.Mesh = new QuadMesh{Orientation = PlaneMesh.OrientationEnum.Y};
+		// testMI.MaterialOverride = mat;
+		// AddChild(testMI);
 
 	}
 
