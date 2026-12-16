@@ -1,17 +1,41 @@
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 public static class MeshGenerationUtils
 {
 	public class ExtrudeShape
 	{
-		public List<Vector2> verts;
-		public List<Vector2> normals;
-		public List<float> us;
-		public List<int> lines;
+		public List<Vector2> verts = [];
+		public List<Vector2> normals = [];
+		public List<float> us = [];
+		public List<int> lines = [];
+
+		public static ExtrudeShape createCircle(int segments, float radius)
+		{
+			var shape = new ExtrudeShape();
+			var infos = SpawnUtilities2D.GetCircleSpawnInfo(segments, Vector2.Zero, radius, 0);
+			foreach (var info in infos)
+			{
+				shape.verts.Add(info.Position);
+				shape.normals.Add(info.LookDirection);
+			}
+			shape.verts.Add(infos[0].Position);
+			shape.normals.Add(infos[0].LookDirection);
+			var points = shape.verts.Count;
+			shape.us = Enumerable.Range(0, points).Select((i) => i /((float)points-1)).ToList();
+			foreach (var i in Enumerable.Range(0, points-1))
+			{
+				shape.lines.Add(i);
+				shape.lines.Add(i+1);
+			}
+
+			return shape;
+		}
 
 	}
-	public static Mesh generateExtrudedMesh(ExtrudeShape extrudeShape, List<Transform3D> path)
+	
+	public static Mesh generateExtrudedMeshWithProfile(ExtrudeShape extrudeShape, List<Transform3D> path, List<float> profileX=null, List<float> profileY=null)
 	{
 		int vertsInShape = extrudeShape.verts.Count;
 		int segments = path.Count - 1;
@@ -31,11 +55,21 @@ public static class MeshGenerationUtils
 			{
 				currLen += path[i].Origin.DistanceTo(path[i-1].Origin);
 			}
+			var profileScaleX = 1f;
+			if (profileX != null)
+			{
+				profileScaleX = profileX[i]; 
+			}
+			var profileScaleY = 1f;
+			if (profileY != null)
+			{
+				profileScaleY = profileY[i]; 
+			}
 			int offset = i * vertsInShape;
 			for (int j = 0; j < vertsInShape; j++)
 			{
 				int id = offset + j;
-				var vertLocal = new Vector3(extrudeShape.verts[j].X, extrudeShape.verts[j].Y, 0);
+				var vertLocal = new Vector3(extrudeShape.verts[j].X * profileScaleX, extrudeShape.verts[j].Y * profileScaleY, 0);
 				var normLocal = new Vector3(extrudeShape.normals[j].X, extrudeShape.normals[j].Y, 0);
 				vertices[id] = path[i] * vertLocal;
 				normals[id] = path[i].Basis * normLocal;

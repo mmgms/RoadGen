@@ -48,12 +48,35 @@ public partial class Main : Node3D
 			lines = [0, 1, 1, 2, 2, 3, 3, 4]	
 		};
 		profile.us.ForEach((x) => GD.Print($"{x}, "));
-		var extrudeTransforms = GenericUtils.CurveUtils.sampleCurveTransformsTessellate(curve3D);
+		var extrudeTransforms = GenericUtils.CurveUtils.sampleCurveTransformsTessellateEvenLength(curve3D);
 		// foreach (var transform in extrudeTransforms)
 		// {
 		// 	DebugDraw3D.DrawGizmo(transform, null, false, 1000);
 		// }
-		var mesh = MeshGenerationUtils.generateExtrudedMesh(profile, extrudeTransforms);
+		var circleProfile = MeshGenerationUtils.ExtrudeShape.createCircle(5, width);
+
+		var profileCurveX = new Curve();
+		profileCurveX.AddPoint(new Vector2(0, 0.1f));
+		profileCurveX.AddPoint(new Vector2(0.5f, 0.6f));
+		profileCurveX.AddPoint(new Vector2(0.7f, 0.7f));
+		profileCurveX.AddPoint(new Vector2(1f, 0.1f));
+
+		var profileCurveY = new Curve();
+		profileCurveY.AddPoint(new Vector2(0, 0.1f));
+		profileCurveY.AddPoint(new Vector2(0.5f, 0.5f));
+		profileCurveY.AddPoint(new Vector2(1f, 0.1f));
+
+		var profileScaleX = new List<float>();
+		var profileScaleY = new List<float>();
+		foreach (var i in Enumerable.Range(0, extrudeTransforms.Count))
+		{
+			
+			var pointX = profileCurveX.SampleBaked(i/((float)extrudeTransforms.Count));
+			var pointY = profileCurveY.SampleBaked(i/((float)extrudeTransforms.Count));
+			profileScaleX.Add(pointX);
+			profileScaleY.Add(pointY);
+		}
+		var mesh = MeshGenerationUtils.generateExtrudedMeshWithProfile(circleProfile, extrudeTransforms, profileScaleX, profileScaleY);
 
 		var meshInstance = new MeshInstance3D();
 		meshInstance.Mesh = mesh;
