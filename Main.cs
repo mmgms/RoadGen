@@ -380,6 +380,87 @@ public partial class Main : Node3D
 
 	}
 
+	public float sampleRate = 44100; 
+	private AudioStreamPlayer3D explosion3dSoundPlayer;
+	public class GeneratedSoundClipPlayer
+	{
+		public SoundGeneration.SoundClipInfo clip;
+		private AudioStreamGeneratorPlayback playback;
+		private bool isPlaying;
+		public GeneratedSoundClipPlayer(SoundGeneration.SoundClipInfo clip, AudioStreamGeneratorPlayback playback)
+		{
+			this.clip = clip;
+			this.playback = playback;
+		}
+
+		public void play()
+		{
+			if(isPlaying)
+			{
+				return;
+			}
+			isPlaying = true;
+			currentBuffIdx = 0;
+		}
+
+		public void stop()
+		{
+			isPlaying = false;
+			currentBuffIdx = 0;
+		}
+
+		public int currentBuffIdx = 0;
+		public void process()
+		{
+			if (!isPlaying)
+			{
+				return;
+			}
+			int framesAvailable = playback.GetFramesAvailable();
+			if (framesAvailable == 0)
+			{
+				return;
+			}
+			var framesToPush = Mathf.Min(clip.buffer.Length - currentBuffIdx, framesAvailable);
+			playback.PushBuffer(clip.buffer.AsSpan().Slice(currentBuffIdx, framesToPush));
+			currentBuffIdx += framesToPush;
+			if (currentBuffIdx >= clip.buffer.Length)
+			{
+				isPlaying = false;
+				currentBuffIdx = 0;
+			}
+		}
+	}
+
+	public List<GeneratedSoundClipPlayer> generatedSoundClipPlayers = [];
+	public GeneratedSoundClipPlayer explosionClipPlayer;
+
+	private void setupExplosionSfxAudioStreamPlayer()
+	{
+		var explosionDuration = 0.5f;
+		var explosionSoundClip = SoundGeneration.generateExplosionSoundClip(sampleRate, explosionDuration);
+		explosion3dSoundPlayer = new AudioStreamPlayer3D();
+
+		AddChild(explosion3dSoundPlayer);
+		var generator = new AudioStreamGenerator();
+		generator.MixRate = sampleRate;
+		generator.BufferLength = explosionDuration;
+		explosion3dSoundPlayer.Stream = generator;
+
+		explosion3dSoundPlayer.Play();
+
+		var playback = (AudioStreamGeneratorPlayback)explosion3dSoundPlayer.GetStreamPlayback();
+
+		explosionClipPlayer = new GeneratedSoundClipPlayer(explosionSoundClip, playback);
+		generatedSoundClipPlayers.Add(explosionClipPlayer);
+	}
+
+	private void playExplosionSfxAt(Vector3 position)
+	{
+		explosion3dSoundPlayer.GlobalPosition = position;
+		explosionClipPlayer.play();
+		GD.Print("Collision");
+	}
 
 	private async Task testRoadNetwork()
 	{
@@ -389,6 +470,8 @@ public partial class Main : Node3D
 		worldEnviroment.Environment = enviroment;
 		AddChild(worldEnviroment);
 		spaceState3D = GetWorld3D().DirectSpaceState;
+
+		setupExplosionSfxAudioStreamPlayer();
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
@@ -415,18 +498,14 @@ public partial class Main : Node3D
 
 		// addTestRoad ([new Vector3(-2, 0, 0), new Vector3(-1, 0, 0)]);
 
-
 		var seed = 1532414109;
 		// seed = System.Environment.TickCount;
-
 
 		GD.Print(seed);
 		var random = new Random(seed);
 
-
 		var networkSize = 1000;
 		var networkBounds = new Aabb(new Vector3(-networkSize / 2, -0.5f, -networkSize / 2), new Vector3(networkSize, 1, networkSize));
-
 
 		var startingPosition = new Vector3(networkBounds.Position.X, 0, networkBounds.Position.Z) + new Vector3(10, 0, 10) * 10;
 
@@ -449,8 +528,6 @@ public partial class Main : Node3D
 			// 	DebugDraw3D.PointType.TypeSphere, 
 			// 	RoadNetworkGenerator.roadRadiusFromWidth(piece.width) * 0.1f, piece.debugColor, piece.debugColor, 1000);
 
-
-
 			var (curve, mesh) = addTestRoad(piece.curvePoints, piece.width);
 			roadPieceToCurve[piece] = curve;
 		}
@@ -458,8 +535,6 @@ public partial class Main : Node3D
 		foreach (var intersection in network.roadIntersections)
 		{
 			// DebugDraw3D.DrawSphere(intersection.position, intersection.radius * 0.1f, Colors.RebeccaPurple, 1000);
-
-
 
 			var intersectionInfo = new RoadBuilder.Intersection();
 			foreach (var junc in intersection.roadJunctions)
@@ -590,7 +665,7 @@ public partial class Main : Node3D
 			playerCarTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
 		playerCarScene.OnCharacterBodyCollided += applyImpactVelocityToCharacterScene;
-
+		playerCarScene.OnStaticBodyCollided +=  onCarStaticBodyImpact;
 
 		carScenes.Add(playerCarScene);
 
@@ -744,7 +819,13 @@ public partial class Main : Node3D
 			}
 		});
 
-		playerModeHsm = new CompoundState("Player Mode", [onFootState, inVehicleState])
+		playerModeHsm = new CompoundState("Player Mode", [onFootState, inVehicleState], new StateCallbacks
+		{
+			onProcessAction = (delta) =>
+			{
+				generatedSoundClipPlayers.ForEach((x) => x.process());
+			}
+		})
 			.addTransition(onFootState.getId(), inVehicleState.getId(), mountVehicle)
 			.addTransition(inVehicleState.getId(), onFootState.getId(), disMountVehicle);
 		playerModeHsm.enterInitial();
@@ -759,6 +840,14 @@ public partial class Main : Node3D
 	private void applyImpactVelocityToCharacterScene(CharacterBody3D characterBody, Vector3 velocity)
 	{
 		(characterBody.GetParent() as CharacterScene).setRbImpact(velocity);
+	}
+	private void onCarStaticBodyImpact(StaticBody3D characterBody, Vector3 position, Vector3 velocity)
+	{
+		if (!(velocity.Length() > 2.5))
+		{
+			return;
+		}
+		playExplosionSfxAt(position);
 	}
 
 	private CarScene spawnAiCar(

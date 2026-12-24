@@ -8,6 +8,9 @@ public partial class CarScene: Node3D
 
 	public delegate void CharacterBodyCollided(CharacterBody3D characterBody, Vector3 ownVelocity);
 	public event CharacterBodyCollided OnCharacterBodyCollided;
+	public delegate void StaticBodyCollided(StaticBody3D staticBody3D, Vector3 position, Vector3 ownVelocity);
+	public event StaticBodyCollided OnStaticBodyCollided;
+
 	public RigidBody3D rb;
 
 	private List<RaycastWheel> raycastWheels = []; 
@@ -160,6 +163,10 @@ public partial class CarScene: Node3D
 			{
 				OnCharacterBodyCollided?.Invoke((body as CharacterBody3D), rb.LinearVelocity);	
 			}
+			if (body is StaticBody3D)
+			{
+				OnStaticBodyCollided?.Invoke((body as StaticBody3D), rb.GlobalPosition, rb.LinearVelocity);	
+			}
 		};
 		rb.CollisionLayer = rbPhysicsLayer;
 		rb.CollisionMask = rbPhysicsLayer | staticPhysicsLayer;
@@ -229,8 +236,6 @@ public partial class CarScene: Node3D
 
 		interactableArea.AddChild(collisionShape);
 		this.AddChild(interactableArea);
-
-
 	}
 
 	private static MeshInstance3D addWheelMesh(Node3D parent, float wheelRadius, float wheelHeight, float restDistance)
