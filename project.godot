@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="RoadGen"
-run/main_scene="uid://dhno605lybk48"
+run/main_scene="uid://b38kj1sw3nye0"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 config/icon="res://icon.svg"
 

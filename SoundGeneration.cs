@@ -272,4 +272,45 @@ public class EngineSfx: IInstrument
 	}
 
 }
+public class SkidSfx: IInstrument
+{
+	public AdrsEnvelope envAmplitude;	
+	public AdrsEnvelope envFilter;	
+	private SVF.LowPassFilter lowPassFilter;
+	private SF.Filter noiseFilter;
+	private double vol;
+	private double baseFreq = 1000;
+	private double qFactor = 1;
+	private Action<String, double, Color> pushDebugSample;
+	public SkidSfx(double vol, double sampleRate, Action<String, double, Color> pushDebugSample)
+	{
+		lowPassFilter = new SVF.LowPassFilter(sampleRate, baseFreq, qFactor);
+
+		noiseFilter = new SF.Filter(SF.Filter.Mode.LowPass, 0.2, 0);
+		this.vol = vol;
+		envAmplitude = new AdrsEnvelope(0.0, 0, 0.0, 1.0);
+		envFilter = new AdrsEnvelope(0.02, 0.3, 0, 0.0);
+		this.pushDebugSample = pushDebugSample;
+	}
+
+	public (double, bool) sound(double time, Note note)
+	{
+		var finished = false;
+		double amp = envAmplitude.getValue(time, note.timeStampOn, note.timeStampOff, note.isOn);
+		if (amp <= 0 && (time - note.timeStampOn) > 0)
+		{
+			finished = true;
+		}
+
+		var ampmod = Oscillators.getValue(Oscillators.Type.Sine, 4, time - note.timeStampOn);
+
+		var sound = ampmod * Oscillators.getValue(Oscillators.Type.Sine, note.hz * 2, time - note.timeStampOn);
+
+		sound = lowPassFilter.process(sound);
+
+		// sound = Limiter.limit(sound, 0.01) * 1.5;
+		return (sound * amp * vol , finished);
+	}
+
+}
 

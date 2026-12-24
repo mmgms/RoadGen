@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://cqpfv0h3kygt4"]
+
+[ext_resource type="Script" uid="uid://b67msuhc3epqq" path="res://TestSfx.cs" id="1_svkn3"]
+
+[node name="TestSfx" type="Node2D" unique_id=635442998]
+script = ExtResource("1_svkn3")
