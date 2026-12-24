@@ -489,6 +489,7 @@ public partial class Main : Node3D
 		var generator = new AudioStreamGenerator();
 		generator.MixRate = sampleRate;
 		generator.BufferLength = explosionDuration;
+
 		explosion3dSoundPlayer.Stream = generator;
 
 		explosion3dSoundPlayer.Play();
@@ -521,11 +522,14 @@ public partial class Main : Node3D
 		generatedSoundClipPlayers.Add(engineClipPlayer);
 	}
 
-	private void playExplosionSfxAt(Vector3 position)
+	private void playExplosionSfxAt(Vector3 position, float intensity)
 	{
 		explosion3dSoundPlayer.GlobalPosition = position;
+		explosion3dSoundPlayer.PitchScale = Mathf.Lerp(1, 0.5f, intensity);
+		explosion3dSoundPlayer.VolumeDb = Mathf.Lerp(-12, 0, intensity);
 		explosionClipPlayer.play();
-		GD.Print("Collision");
+		GD.Print($"Collision {intensity}");
+
 	}
 
 	private async Task testRoadNetwork()
@@ -911,13 +915,11 @@ public partial class Main : Node3D
 	{
 		(characterBody.GetParent() as CharacterScene).setRbImpact(velocity);
 	}
+
+	private float maxCollisionVelocity = 20;
 	private void onCarStaticBodyImpact(Node3D body, Vector3 position, Vector3 velocity)
 	{
-		if (!(velocity.Length() > 2.5))
-		{
-			return;
-		}
-		playExplosionSfxAt(position);
+		playExplosionSfxAt(position, Mathf.Clamp(velocity.Length()/maxCollisionVelocity, 0, 1));
 	}
 
 	private CarScene spawnAiCar(

@@ -148,7 +148,7 @@ public class ExplosionSfx: IInstrument
 		baseCutoff = 0.05;
 		filter = new SF.Filter(SF.Filter.Mode.LowPass, baseCutoff, resonance);
 		this.vol = vol * 16;
-		envAmplitude = new AdrsEnvelope(0, 0.4, 0.9, 0.65);
+		envAmplitude = new AdrsEnvelope(0, 0.25, 0.25, 0.0);
 	}
 
 	public (double, bool) sound(double time, Note note)
