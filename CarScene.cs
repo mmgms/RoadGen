@@ -8,7 +8,7 @@ public partial class CarScene: Node3D
 
 	public delegate void CharacterBodyCollided(CharacterBody3D characterBody, Vector3 ownVelocity);
 	public event CharacterBodyCollided OnCharacterBodyCollided;
-	public delegate void StaticBodyCollided(StaticBody3D staticBody3D, Vector3 position, Vector3 ownVelocity);
+	public delegate void StaticBodyCollided(Node3D staticBody3D, Vector3 position, Vector3 ownVelocity);
 	public event StaticBodyCollided OnStaticBodyCollided;
 
 	public RigidBody3D rb;
@@ -163,9 +163,10 @@ public partial class CarScene: Node3D
 			{
 				OnCharacterBodyCollided?.Invoke((body as CharacterBody3D), rb.LinearVelocity);	
 			}
-			if (body is StaticBody3D)
+			if (body is StaticBody3D || body is RigidBody3D)
 			{
-				OnStaticBodyCollided?.Invoke((body as StaticBody3D), rb.GlobalPosition, rb.LinearVelocity);	
+				OnStaticBodyCollided?.Invoke(body as Node3D, rb.GlobalPosition, rb.LinearVelocity);	
+
 			}
 		};
 		rb.CollisionLayer = rbPhysicsLayer;
@@ -436,6 +437,11 @@ public partial class CarScene: Node3D
 	public float getSpeed()
 	{
 		return forwardSpeed;
+	}
+
+	public float getCurrentMotorInput()
+	{
+		return motorInput;
 	}
 
 	private float motorInputAcelleration = 2.0f;

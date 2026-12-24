@@ -381,16 +381,37 @@ public partial class Main : Node3D
 	}
 
 	public float sampleRate = 44100; 
-	private AudioStreamPlayer3D explosion3dSoundPlayer;
 	public class GeneratedSoundClipPlayer
 	{
 		public SoundGeneration.SoundClipInfo clip;
 		private AudioStreamGeneratorPlayback playback;
 		private bool isPlaying;
+		private bool isLooping;
 		public GeneratedSoundClipPlayer(SoundGeneration.SoundClipInfo clip, AudioStreamGeneratorPlayback playback)
 		{
 			this.clip = clip;
 			this.playback = playback;
+		}
+
+		public void setLooping(bool val)
+		{
+			isLooping = val;
+		}
+
+		private AudioStreamPlayer3D audioStreamPlayer;
+		public void setStreamPlayer(AudioStreamPlayer3D audioStreamPlayer)
+		{
+			this.audioStreamPlayer = audioStreamPlayer;
+		}
+		private Func<Vector3> getPosition;
+		public void setSpatialUpdater(Func<Vector3> getPosition)
+		{
+			this.getPosition = getPosition;
+		}
+		private Func<float> getPitchScale;
+		public void setPitchScaleUpdater(Func<float> getPitchScale)
+		{
+			this.getPitchScale = getPitchScale;
 		}
 
 		public void play()
@@ -416,6 +437,19 @@ public partial class Main : Node3D
 			{
 				return;
 			}
+
+			if (audioStreamPlayer != null)
+			{
+				if (getPosition != null)
+				{
+					audioStreamPlayer.GlobalPosition = getPosition();
+				}
+
+				if (getPitchScale != null)
+				{
+					audioStreamPlayer.PitchScale = getPitchScale();
+				}
+			}
 			int framesAvailable = playback.GetFramesAvailable();
 			if (framesAvailable == 0)
 			{
@@ -426,15 +460,25 @@ public partial class Main : Node3D
 			currentBuffIdx += framesToPush;
 			if (currentBuffIdx >= clip.buffer.Length)
 			{
-				isPlaying = false;
-				currentBuffIdx = 0;
+				if (isLooping)
+				{
+					currentBuffIdx = 0;
+				}
+				else
+				{
+					isPlaying = false;
+					currentBuffIdx = 0;
+				}
 			}
 		}
 	}
 
 	public List<GeneratedSoundClipPlayer> generatedSoundClipPlayers = [];
 	public GeneratedSoundClipPlayer explosionClipPlayer;
+	public GeneratedSoundClipPlayer engineClipPlayer;
 
+	private AudioStreamPlayer3D explosion3dSoundPlayer;
+	private AudioStreamPlayer3D engine3dSoundPlayer;
 	private void setupExplosionSfxAudioStreamPlayer()
 	{
 		var explosionDuration = 0.5f;
@@ -454,6 +498,28 @@ public partial class Main : Node3D
 		explosionClipPlayer = new GeneratedSoundClipPlayer(explosionSoundClip, playback);
 		generatedSoundClipPlayers.Add(explosionClipPlayer);
 	}
+	private void setupEngineSfxAudioStreamPlayer()
+	{
+		var engineSoundClip = SoundGeneration.generateEngineSoundClip(sampleRate);
+		engine3dSoundPlayer = new AudioStreamPlayer3D();
+
+		AddChild(engine3dSoundPlayer);
+		var generator = new AudioStreamGenerator();
+		generator.MixRate = sampleRate;
+		generator.BufferLength = (float)engineSoundClip.duration;
+		engine3dSoundPlayer.Stream = generator;
+
+		engine3dSoundPlayer.Play();
+
+		var playback = (AudioStreamGeneratorPlayback)engine3dSoundPlayer.GetStreamPlayback();
+
+		engineClipPlayer = new GeneratedSoundClipPlayer(engineSoundClip, playback);
+		engineClipPlayer.setLooping(true);
+		engineClipPlayer.setStreamPlayer(engine3dSoundPlayer);
+		engineClipPlayer.play();
+		
+		generatedSoundClipPlayers.Add(engineClipPlayer);
+	}
 
 	private void playExplosionSfxAt(Vector3 position)
 	{
@@ -472,6 +538,7 @@ public partial class Main : Node3D
 		spaceState3D = GetWorld3D().DirectSpaceState;
 
 		setupExplosionSfxAudioStreamPlayer();
+		setupEngineSfxAudioStreamPlayer();
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
@@ -667,6 +734,9 @@ public partial class Main : Node3D
 		playerCarScene.OnCharacterBodyCollided += applyImpactVelocityToCharacterScene;
 		playerCarScene.OnStaticBodyCollided +=  onCarStaticBodyImpact;
 
+		engineClipPlayer.setSpatialUpdater(() => playerCarScene.GlobalPosition);
+		engineClipPlayer.setPitchScaleUpdater(() => Mathf.Lerp(1, 3, Mathf.Clamp(playerCarScene.getCurrentMotorInput(), 0, 1)));
+
 		carScenes.Add(playerCarScene);
 
 		foreach (var child in GenericUtils.NodeUtilities.FindChildren(playerCarScene, (x) => x is MeshInstance3D))
@@ -841,7 +911,7 @@ public partial class Main : Node3D
 	{
 		(characterBody.GetParent() as CharacterScene).setRbImpact(velocity);
 	}
-	private void onCarStaticBodyImpact(StaticBody3D characterBody, Vector3 position, Vector3 velocity)
+	private void onCarStaticBodyImpact(Node3D body, Vector3 position, Vector3 velocity)
 	{
 		if (!(velocity.Length() > 2.5))
 		{

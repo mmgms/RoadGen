@@ -33,12 +33,72 @@ public static class SoundGeneration
 			}
 		});
 
-		var testInstrument = new ExplosionSfx(0.25, sampleRate);
+		var testInstrument = new ExplosionSfx(0.1, sampleRate);
 		var instrumentId = syntesizer.addInstrument(testInstrument);
 		var noteUtils = new NoteUtils();
 		var randomNote = GenericUtils.RandomUtils.PickRandom(Random.Shared, noteUtils.notes);
 		randomNote = "C";
 		var hz = noteUtils.getFrequencyPerNote(randomNote, -2);
+		song.addNote(instrumentId, 0, duration, hz);
+		song.commit();
+
+		double timestep = 1/sampleRate;
+		double time = 0;
+		int framesAvailable = (int)Mathf.Ceil(duration/timestep);
+
+		var frames = new double[framesAvailable];
+
+		for (var i=0; i<framesAvailable; i++)
+		{
+			song.update(time);
+			var val = syntesizer.sound(time);
+			frames[i] = val;
+			time += timestep;
+		}
+
+		compressor.update(frames, timestep);
+		Limiter.limitAudioBuffer(frames);
+
+		var framesLR = new Vector2[framesAvailable];
+
+		for (int i=0; i < frames.Length; i++)
+		{
+			framesLR[i] = Vector2.One * (float)frames[i];
+		}
+
+		var clipInfo = new SoundClipInfo();
+		clipInfo.duration = duration;
+		clipInfo.buffer = framesLR;
+		clipInfo.sampleRate = sampleRate;
+		return clipInfo;
+	}
+	public static SoundClipInfo generateEngineSoundClip(double sampleRate)
+	{
+		var noteUtils = new NoteUtils();
+		var randomNote = GenericUtils.RandomUtils.PickRandom(Random.Shared, noteUtils.notes);
+		randomNote = "C";
+		var hz = noteUtils.getFrequencyPerNote(randomNote, -2);
+
+		var duration = 1/hz * 50;
+
+		var syntesizer = new Syntesizer();
+
+		var compressor = new Compressor();
+
+		var song = new Song((comm) =>
+		{
+			if (comm.type == Song.NoteCommand.Type.Play)
+			{
+				syntesizer.playNote(comm.hz, comm.timestamp, comm.duration, comm.instrument);
+			}
+			else
+			{
+				syntesizer.stopNote(comm.hz, comm.instrument, comm.timestamp);
+			}
+		});
+
+		var testInstrument = new EngineSfx(0.05, sampleRate, null);
+		var instrumentId = syntesizer.addInstrument(testInstrument);
 		song.addNote(instrumentId, 0, duration, hz);
 		song.commit();
 
@@ -167,7 +227,7 @@ public class EngineSfx: IInstrument
 	private SVF.LowPassFilter lowPassFilter;
 	private SF.Filter noiseFilter;
 	private double vol;
-	private double baseFreq = 500;
+	private double baseFreq = 250;
 	private double qFactor = 1;
 	private Action<String, double, Color> pushDebugSample;
 	public EngineSfx(double vol, double sampleRate, Action<String, double, Color> pushDebugSample)
