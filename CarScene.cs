@@ -130,6 +130,7 @@ public partial class CarScene: Node3D
 	public CarBuilder.CarGenerationParameters carGenerationParameters;
 
 	private float forwardSpeed;
+	private float previousforwardSpeed;
 
 	public int id;
 	public CarScene(
@@ -164,11 +165,11 @@ public partial class CarScene: Node3D
 		{
 			if (body is CharacterBody3D)
 			{
-				OnCharacterBodyCollided?.Invoke(id, (body as CharacterBody3D), rb.LinearVelocity);	
+				OnCharacterBodyCollided?.Invoke(id, (body as CharacterBody3D), this.GlobalBasis.Z * previousforwardSpeed);	
 			}
 			if (body is StaticBody3D || body is RigidBody3D)
 			{
-				OnStaticBodyCollided?.Invoke(id, body as Node3D, rb.GlobalPosition, rb.LinearVelocity);	
+				OnStaticBodyCollided?.Invoke(id, body as Node3D, rb.GlobalPosition,  this.GlobalBasis.Z * previousforwardSpeed);	
 
 			}
 		};
@@ -455,6 +456,7 @@ public partial class CarScene: Node3D
 	private float motorInputAcelleration = 2.0f;
 	public void process(float delta)
 	{
+		previousforwardSpeed = forwardSpeed;
 		forwardSpeed = GlobalBasis.Z.Dot(rb.LinearVelocity);
 		motorInput = Mathf.MoveToward(motorInput, targetMotorInput, delta * motorInputAcelleration);
 		steeringRotation(delta);

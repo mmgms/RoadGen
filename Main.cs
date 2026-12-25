@@ -551,6 +551,18 @@ public partial class Main : Node3D
 			return clusters[i];
 		}
 
+		public Cluster? getClusterPerRapresentativeId(int id)
+		{
+			foreach (var cluster in clusters)
+			{
+				if(cluster.rapresentativeId == id)
+				{
+					return cluster;
+				}
+			}
+			return null;
+		}
+
 		public IEnumerable<Cluster> getClusters()
 		{
 			foreach (var cluster in clusters)
@@ -670,7 +682,8 @@ public partial class Main : Node3D
 
 	private void playExplosionSfxAt(int id, Vector3 position, float intensity)
 	{
-		PointClusterizer.Cluster? cluster = carPointClusterizer.getClusters().FirstOrDefault((x) => x.rapresentativeId == id);
+
+		PointClusterizer.Cluster? cluster = carPointClusterizer.getClusterPerRapresentativeId(id);
 		if (cluster == null)
 		{
 			return;
@@ -680,11 +693,16 @@ public partial class Main : Node3D
 		clipPlayer.setPosition(position);
 		clipPlayer.setPitchScale(Mathf.Lerp(1, 0.5f, intensity));
 		clipPlayer.setVolume(Mathf.Lerp(-12, 0, intensity));
+
+		if(id == playerCarScene.id)
+		{
+			GD.Print($"attempt play collSfx intensity : {intensity}, at cluster : {clusterId}, clipPlayer isPlaying {clipPlayer.getIsPlaying()}");
+		}
 		clipPlayer.play();
-		GD.Print($"Collision {intensity}");
 
 	}
 
+	private int currCarId = 0;
 	private async Task testRoadNetwork()
 	{
 		var enviroment = new Godot.Environment();
@@ -890,11 +908,12 @@ public partial class Main : Node3D
 		var (carMeshNode, carCollisionShape) = CarBuilder.generate(carGenerationParams);
 
 		var playerCarTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
-		playerCarScene = new CarScene(0, this,
+		playerCarScene = new CarScene(currCarId, this,
 			carMeshNode, carCollisionShape,
 			carGenerationParams,
 			playerCarTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
+		currCarId += 1;
 		playerCarScene.OnCharacterBodyCollided += applyImpactVelocityToCharacterScene;
 		playerCarScene.OnStaticBodyCollided += onCarStaticBodyImpact;
 
@@ -1053,10 +1072,10 @@ public partial class Main : Node3D
 		{
 			onProcessAction = (delta) =>
 			{
-				carPointClusterizer.setPoints(carScenes.Select((x, id) => new PointClusterizer.PointInfo
+				carPointClusterizer.setPoints(carScenes.Select((x) => new PointClusterizer.PointInfo
 				{
 					position = x.GlobalPosition,
-					id = id 
+					id = x.id 
 				}).OrderBy((x) => x.position.DistanceSquaredTo(playerCharacter.GlobalPosition)));
 				
 				foreach (var clusterId in Enumerable.Range(0, carPointClusterizer.maxClusters))
@@ -1070,20 +1089,22 @@ public partial class Main : Node3D
 						skidClipPlayer.stop();
 						continue;
 					}
+					DebugDraw2D.SetText($"Cluster {cluster.Value.id}", cluster.Value.rapresentativeId.ToString());
+					engineClipPlayer.setLooping(true);
+					skidClipPlayer.setLooping(true);
 					engineClipPlayer.play();
 					skidClipPlayer.play();
 
 					DebugDraw3D.DrawSphere(cluster.Value.center, carPointClusterizer.clusterSize);
-					var carScene = carScenes[cluster.Value.rapresentativeId];
-					engineClipPlayer.setLooping(true);
+					var carScene = carScenes.First((x) => x.id == cluster.Value.rapresentativeId);
 					engineClipPlayer.setPosition(carScene.GlobalPosition);
 					engineClipPlayer.setPitchScale(Mathf.Lerp(1, 3, Mathf.Clamp(carScene.getCurrentMotorInput(), 0, 1)));
 
-					skidClipPlayer.setLooping(true);
 					skidClipPlayer.setPosition(carScene.GlobalPosition);
 					skidClipPlayer.setVolume(Mathf.Lerp(0, -48, carScene.getIsSlipping() ? 0 : 1));
 					skidClipPlayer.setPitchScale(Mathf.Lerp(0.7f, 1, Mathf.Clamp(Mathf.Abs(carScene.getSpeed())/maxCollisionVelocity, 0, 1)));
 				}
+				DebugDraw2D.SetText("Car id", playerCarScene.id.ToString());
 
 				spatialAudioManager.process();
 			}
@@ -1121,10 +1142,11 @@ public partial class Main : Node3D
 		CarScene.WheelParameters frontWheelParameters, 
 		CarScene.WheelParameters backWheelParameters)
 	{
-		var aiCar = new CarScene(carScenes.Count, this, 
+		var aiCar = new CarScene(currCarId, this, 
 			bodyScene, collision, carGenerationParameters,
 			aiCarTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
+		currCarId += 1;
 		
 		aiCar.OnCharacterBodyCollided += applyImpactVelocityToCharacterScene;
 		aiCar.OnStaticBodyCollided +=  onCarStaticBodyImpact;
