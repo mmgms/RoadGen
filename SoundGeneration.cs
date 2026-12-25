@@ -9,10 +9,10 @@ using SVF = Synth.SVF;
 
 public static class SoundGeneration
 {
-	public static SoundClipInfo generateExplosionSoundClip(double sampleRate, double duration)
+	
+	public static SoundClipInfo storeInstrumentIntoClip(IInstrument instrument, double sampleRate, double duration, double hz)
 	{
 		var syntesizer = new Syntesizer();
-
 		var compressor = new Compressor();
 
 		var song = new Song((comm) =>
@@ -27,12 +27,8 @@ public static class SoundGeneration
 			}
 		});
 
-		var testInstrument = new ExplosionSfx(0.1, sampleRate);
+		var testInstrument = instrument;
 		var instrumentId = syntesizer.addInstrument(testInstrument);
-		var noteUtils = new NoteUtils();
-		var randomNote = GenericUtils.RandomUtils.PickRandom(Random.Shared, noteUtils.notes);
-		randomNote = "C";
-		var hz = noteUtils.getFrequencyPerNote(randomNote, -2);
 		song.addNote(instrumentId, 0, duration, hz);
 		song.commit();
 
@@ -65,127 +61,33 @@ public static class SoundGeneration
 		clipInfo.buffer = framesLR;
 		clipInfo.sampleRate = sampleRate;
 		return clipInfo;
+
+	}
+	public static SoundClipInfo generateExplosionSoundClip(double sampleRate, double duration)
+	{
+		var hz = new NoteUtils().getFrequencyPerNote("C", -2);
+		var instrument = new ExplosionSfx(0.1, sampleRate);
+		return storeInstrumentIntoClip(instrument, sampleRate, duration, hz);
 	}
 	public static SoundClipInfo generateEngineSoundClip(double sampleRate)
 	{
-		var noteUtils = new NoteUtils();
-		var randomNote = GenericUtils.RandomUtils.PickRandom(Random.Shared, noteUtils.notes);
-		randomNote = "C";
-		var hz = noteUtils.getFrequencyPerNote(randomNote, -2);
+		var hz = new NoteUtils().getFrequencyPerNote("C", -2);
 
 		var duration = 1/hz * 50;
+		var intrument = new EngineSfx(0.05, sampleRate, null);
 
-		var syntesizer = new Syntesizer();
-
-		var compressor = new Compressor();
-
-		var song = new Song((comm) =>
-		{
-			if (comm.type == Song.NoteCommand.Type.Play)
-			{
-				syntesizer.playNote(comm.hz, comm.timestamp, comm.duration, comm.instrument);
-			}
-			else
-			{
-				syntesizer.stopNote(comm.hz, comm.instrument, comm.timestamp);
-			}
-		});
-
-		var testInstrument = new EngineSfx(0.05, sampleRate, null);
-		var instrumentId = syntesizer.addInstrument(testInstrument);
-		song.addNote(instrumentId, 0, duration, hz);
-		song.commit();
-
-		double timestep = 1/sampleRate;
-		double time = 0;
-		int framesAvailable = (int)Mathf.Ceil(duration/timestep);
-
-		var frames = new double[framesAvailable];
-
-		for (var i=0; i<framesAvailable; i++)
-		{
-			song.update(time);
-			var val = syntesizer.sound(time);
-			frames[i] = val;
-			time += timestep;
-		}
-
-		compressor.update(frames, timestep);
-		Limiter.limitAudioBuffer(frames);
-
-		var framesLR = new Vector2[framesAvailable];
-
-		for (int i=0; i < frames.Length; i++)
-		{
-			framesLR[i] = Vector2.One * (float)frames[i];
-		}
-
-		var clipInfo = new SoundClipInfo();
-		clipInfo.duration = duration;
-		clipInfo.buffer = framesLR;
-		clipInfo.sampleRate = sampleRate;
-		return clipInfo;
+		return storeInstrumentIntoClip(intrument, sampleRate, duration, hz);
 	}
 	public static SoundClipInfo generateSkidSoundClip(double sampleRate)
 	{
-		var noteUtils = new NoteUtils();
-		var randomNote = GenericUtils.RandomUtils.PickRandom(Random.Shared, noteUtils.notes);
+		var hz = new NoteUtils().getFrequencyPerNote("C", -2);
 		double lfoHz = 8;
 
 		var duration = 1/lfoHz * 4;
-
-		var syntesizer = new Syntesizer();
-
-		var compressor = new Compressor();
-
-		var song = new Song((comm) =>
-		{
-			if (comm.type == Song.NoteCommand.Type.Play)
-			{
-				syntesizer.playNote(comm.hz, comm.timestamp, comm.duration, comm.instrument);
-			}
-			else
-			{
-				syntesizer.stopNote(comm.hz, comm.instrument, comm.timestamp);
-			}
-		});
-
 		var testInstrument = new SkidSfx(0.05, sampleRate, lfoHz);
-		var instrumentId = syntesizer.addInstrument(testInstrument);
-		song.addNote(instrumentId, 0, duration, lfoHz);
-		song.commit();
 
-		double timestep = 1/sampleRate;
-		double time = 0;
-		int framesAvailable = (int)Mathf.Ceil(duration/timestep);
-
-		var frames = new double[framesAvailable];
-
-		for (var i=0; i<framesAvailable; i++)
-		{
-			song.update(time);
-			var val = syntesizer.sound(time);
-			frames[i] = val;
-			time += timestep;
-		}
-
-		compressor.update(frames, timestep);
-		Limiter.limitAudioBuffer(frames);
-
-		var framesLR = new Vector2[framesAvailable];
-
-		for (int i=0; i < frames.Length; i++)
-		{
-			framesLR[i] = Vector2.One * (float)frames[i];
-		}
-
-		var clipInfo = new SoundClipInfo();
-		clipInfo.duration = duration;
-		clipInfo.buffer = framesLR;
-		clipInfo.sampleRate = sampleRate;
-		return clipInfo;
+		return storeInstrumentIntoClip(testInstrument, sampleRate, duration, hz);
 	}
-
 
 }
 
