@@ -383,12 +383,14 @@ public partial class Main : Node3D
 	{
 		public SoundGeneration.SoundClipInfo clip;
 		private AudioStreamGeneratorPlayback playback;
+		private AudioStreamPlayer3D audioStreamPlayer;
 		private bool isPlaying;
 		private bool isLooping;
-		public GeneratedSoundClipPlayer(SoundGeneration.SoundClipInfo clip, AudioStreamGeneratorPlayback playback)
+		public GeneratedSoundClipPlayer(SoundGeneration.SoundClipInfo clip, AudioStreamPlayer3D audioStreamPlayer, AudioStreamGeneratorPlayback playback)
 		{
 			this.clip = clip;
 			this.playback = playback;
+			this.audioStreamPlayer = audioStreamPlayer;
 		}
 
 		public void setLooping(bool val)
@@ -401,25 +403,17 @@ public partial class Main : Node3D
 			return isPlaying;
 		}
 
-		private AudioStreamPlayer3D audioStreamPlayer;
-		public void setStreamPlayer(AudioStreamPlayer3D audioStreamPlayer)
+		public void setPosition(Vector3 pos)
 		{
-			this.audioStreamPlayer = audioStreamPlayer;
+			audioStreamPlayer.GlobalPosition = pos;
 		}
-		private Func<Vector3> getPosition;
-		public void setSpatialUpdater(Func<Vector3> getPosition)
+		public void setPitchScale(float pitchScale)
 		{
-			this.getPosition = getPosition;
+			audioStreamPlayer.PitchScale = pitchScale;
 		}
-		private Func<float> getPitchScale;
-		public void setPitchScaleUpdater(Func<float> getPitchScale)
+		public void setVolume(float volume)
 		{
-			this.getPitchScale = getPitchScale;
-		}
-		private Func<float> getVolume;
-		public void setVolumeUpdater(Func<float> getVolume)
-		{
-			this.getVolume = getVolume;
+			audioStreamPlayer.VolumeDb = volume;
 		}
 
 		public void play()
@@ -446,22 +440,6 @@ public partial class Main : Node3D
 				return;
 			}
 
-			if (audioStreamPlayer != null)
-			{
-				if (getPosition != null)
-				{
-					audioStreamPlayer.GlobalPosition = getPosition();
-				}
-
-				if (getPitchScale != null)
-				{
-					audioStreamPlayer.PitchScale = getPitchScale();
-				}
-				if (getVolume != null)
-				{
-					audioStreamPlayer.VolumeDb = getVolume();
-				}
-			}
 			int framesAvailable = playback.GetFramesAvailable();
 			if (framesAvailable == 0)
 			{
@@ -485,34 +463,11 @@ public partial class Main : Node3D
 		}
 	}
 
-	public List<GeneratedSoundClipPlayer> generatedSoundClipPlayers = [];
-	public GeneratedSoundClipPlayer explosionClipPlayer;
-	public GeneratedSoundClipPlayer engineClipPlayer;
-	public GeneratedSoundClipPlayer skidClipPlayer;
-
-	private AudioStreamPlayer3D explosion3dSoundPlayer;
-	private AudioStreamPlayer3D engine3dSoundPlayer;
-	private AudioStreamPlayer3D skid3dSoundPlayer;
-
-	public class SpatialAudioManager
-	{
-		private Dictionary<int, List<GeneratedSoundClipPlayer>> channelToClipPlayers;
-
-		public int addClip(SoundGeneration.SoundClipInfo clipInfo)
-		{
-			return 0;
-		}
-
-		public void addSource(int channel)
-		{
-
-		}
-	}
-
 	public class PointClusterizer
 	{
 		public struct Cluster
 		{
+			public int id;
 			public Vector3 center;
 			public int numPoints;
 			public int rapresentativeId;
@@ -534,7 +489,7 @@ public partial class Main : Node3D
 		private List<Cluster> clusters;
 
 		public float clusterSize = 5;
-		private int maxClusters;
+		public int maxClusters;
 		private int maxPoints;
 
 		public PointClusterizer(int maxClusters, int maxPoints, float clusterSize)
@@ -577,6 +532,7 @@ public partial class Main : Node3D
 					{
 						clusters.Add(new Cluster
 						{
+							id = clusters.Count,
 							center = point.position,
 							rapresentativeId = point.id,
 							numPoints = 1
@@ -586,11 +542,20 @@ public partial class Main : Node3D
 			}
 		}
 
-		public IEnumerable<Vector3> getClusterPoints()
+		public Cluster? getClusterById(int i)
+		{
+			if (i >= clusters.Count)
+			{
+				return null;
+			}
+			return clusters[i];
+		}
+
+		public IEnumerable<Cluster> getClusters()
 		{
 			foreach (var cluster in clusters)
 			{
-				yield return cluster.center;
+				yield return cluster;
 			}
 		}
 
@@ -609,77 +574,113 @@ public partial class Main : Node3D
 
 	private PointClusterizer carPointClusterizer;
 
-	private void setupExplosionSfxAudioStreamPlayer()
+	public class SpatialAudioManager
+	{
+		private Dictionary<int, List<GeneratedSoundClipPlayer>> channelToClipPlayers = [];
+
+		private Node3D parent;
+		private double sampleRate;
+		public SpatialAudioManager(Node3D parent, double sampleRate)
+		{
+			this.parent = parent;
+			this.sampleRate = sampleRate;
+		}
+
+		public GeneratedSoundClipPlayer getClipPlayer(int channel, int id)
+		{
+			if (!channelToClipPlayers.TryGetValue(channel, out List<GeneratedSoundClipPlayer> value))
+			{
+				return null;
+			}
+			if (id >= value.Count )
+			{
+				return null;
+			}
+			return value[id];
+		}
+
+		private int currId = 0;
+		public int addClip(SoundGeneration.SoundClipInfo clipInfo, int maxVoices)
+		{
+			var id = currId;
+			channelToClipPlayers[id] = new List<GeneratedSoundClipPlayer>();
+			foreach (var i in Enumerable.Range(0, maxVoices))
+			{
+				var (player, playback) = addAudioStreamPlayer3D(parent, sampleRate, clipInfo.duration);
+				var clipPlayer = new GeneratedSoundClipPlayer(clipInfo, player, playback);
+				channelToClipPlayers[id].Add(clipPlayer);
+				currId += 1;
+			}
+			return id;
+		}
+		private static (AudioStreamPlayer3D, AudioStreamGeneratorPlayback) addAudioStreamPlayer3D(Node3D parent, double sampleRate, double generatorDuration)
+		{
+			var player = new AudioStreamPlayer3D();
+			parent.AddChild(player);
+			var generator = new AudioStreamGenerator();
+			generator.MixRate = (float)sampleRate;
+			generator.BufferLength = (float)generatorDuration;
+
+			player.Stream = generator;
+
+			player.Play();
+			var playback = (AudioStreamGeneratorPlayback)player.GetStreamPlayback();
+			return (player, playback);
+		}
+
+		public void addSource(int channel)
+		{
+
+		}
+
+		public void process()
+		{
+			foreach (var (id, players) in channelToClipPlayers)
+			{
+				foreach (var player in players)
+				{
+					player.process();
+				}
+			}
+		}
+	}
+
+	private SpatialAudioManager spatialAudioManager;
+	private int maxChannelsVoices = 5;
+
+	private int  explosionChid;
+	private int  engineChid;
+	private int  skidChid;
+	private void setupExplosionsSfx()
 	{
 		var explosionDuration = 0.5f;
 		var explosionSoundClip = SoundGeneration.generateExplosionSoundClip(sampleRate, explosionDuration);
-		explosion3dSoundPlayer = new AudioStreamPlayer3D();
-
-		AddChild(explosion3dSoundPlayer);
-		var generator = new AudioStreamGenerator();
-		generator.MixRate = sampleRate;
-		generator.BufferLength = explosionDuration;
-
-		explosion3dSoundPlayer.Stream = generator;
-
-		explosion3dSoundPlayer.Play();
-
-		var playback = (AudioStreamGeneratorPlayback)explosion3dSoundPlayer.GetStreamPlayback();
-
-		explosionClipPlayer = new GeneratedSoundClipPlayer(explosionSoundClip, playback);
-		generatedSoundClipPlayers.Add(explosionClipPlayer);
+		explosionChid = spatialAudioManager.addClip(explosionSoundClip, maxChannelsVoices);
 	}
-	private void setupEngineSfxAudioStreamPlayer()
+	private void setupEngineSfx()
 	{
 		var engineSoundClip = SoundGeneration.generateEngineSoundClip(sampleRate);
-		engine3dSoundPlayer = new AudioStreamPlayer3D();
-
-		AddChild(engine3dSoundPlayer);
-		var generator = new AudioStreamGenerator();
-		generator.MixRate = sampleRate;
-		generator.BufferLength = (float)engineSoundClip.duration;
-		engine3dSoundPlayer.Stream = generator;
-
-		engine3dSoundPlayer.Play();
-
-		var playback = (AudioStreamGeneratorPlayback)engine3dSoundPlayer.GetStreamPlayback();
-
-		engineClipPlayer = new GeneratedSoundClipPlayer(engineSoundClip, playback);
-		engineClipPlayer.setLooping(true);
-		engineClipPlayer.setStreamPlayer(engine3dSoundPlayer);
-		engineClipPlayer.play();
-		
-		generatedSoundClipPlayers.Add(engineClipPlayer);
+		engineChid = spatialAudioManager.addClip(engineSoundClip, maxChannelsVoices);
 	}
-	private void setupSkidSfxAudioStreamPlayer()
+	private void setupSkidSfx()
 	{
 		var skidSoundClip = SoundGeneration.generateSkidSoundClip(sampleRate);
-		skid3dSoundPlayer = new AudioStreamPlayer3D();
-
-		AddChild(skid3dSoundPlayer);
-		var generator = new AudioStreamGenerator();
-		generator.MixRate = sampleRate;
-		generator.BufferLength = (float)skidSoundClip.duration;
-		skid3dSoundPlayer.Stream = generator;
-
-		skid3dSoundPlayer.Play();
-
-		var playback = (AudioStreamGeneratorPlayback)skid3dSoundPlayer.GetStreamPlayback();
-
-		skidClipPlayer = new GeneratedSoundClipPlayer(skidSoundClip, playback);
-		skidClipPlayer.setLooping(true);
-		skidClipPlayer.setStreamPlayer(skid3dSoundPlayer);
-		skidClipPlayer.play();
-		
-		generatedSoundClipPlayers.Add(skidClipPlayer);
+		skidChid = spatialAudioManager.addClip(skidSoundClip, maxChannelsVoices);
 	}
 
-	private void playExplosionSfxAt(Vector3 position, float intensity)
+	private void playExplosionSfxAt(int id, Vector3 position, float intensity)
 	{
-		explosion3dSoundPlayer.GlobalPosition = position;
-		explosion3dSoundPlayer.PitchScale = Mathf.Lerp(1, 0.5f, intensity);
-		explosion3dSoundPlayer.VolumeDb = Mathf.Lerp(-12, 0, intensity);
-		explosionClipPlayer.play();
+		PointClusterizer.Cluster? cluster = carPointClusterizer.getClusters().FirstOrDefault((x) => x.rapresentativeId == id);
+		if (cluster == null)
+		{
+			return;
+		}
+		var clusterId = cluster.Value.id;
+		var clipPlayer = spatialAudioManager.getClipPlayer(explosionChid, clusterId);
+		clipPlayer.setPosition(position);
+		clipPlayer.setPitchScale(Mathf.Lerp(1, 0.5f, intensity));
+		clipPlayer.setVolume(Mathf.Lerp(-12, 0, intensity));
+		clipPlayer.play();
 		GD.Print($"Collision {intensity}");
 
 	}
@@ -693,10 +694,15 @@ public partial class Main : Node3D
 		AddChild(worldEnviroment);
 		spaceState3D = GetWorld3D().DirectSpaceState;
 
-		carPointClusterizer = new PointClusterizer(5, 20, 5);
-		setupExplosionSfxAudioStreamPlayer();
-		setupEngineSfxAudioStreamPlayer();
-		setupSkidSfxAudioStreamPlayer();
+		var soundClusterSize = 5; 
+		var maxPoints = 20;
+		carPointClusterizer = new PointClusterizer(maxChannelsVoices, maxPoints, soundClusterSize);
+		
+		spatialAudioManager = new SpatialAudioManager(this, sampleRate);
+
+		setupExplosionsSfx();
+		setupEngineSfx();
+		setupSkidSfx();
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
@@ -884,20 +890,13 @@ public partial class Main : Node3D
 		var (carMeshNode, carCollisionShape) = CarBuilder.generate(carGenerationParams);
 
 		var playerCarTransform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.DegToRad(180)), network.roadIntersections.First().position + Vector3.Up);
-		playerCarScene = new CarScene(this,
+		playerCarScene = new CarScene(0, this,
 			carMeshNode, carCollisionShape,
 			carGenerationParams,
 			playerCarTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
 		playerCarScene.OnCharacterBodyCollided += applyImpactVelocityToCharacterScene;
-		playerCarScene.OnStaticBodyCollided +=  onCarStaticBodyImpact;
-
-		engineClipPlayer.setSpatialUpdater(() => playerCarScene.GlobalPosition);
-		engineClipPlayer.setPitchScaleUpdater(() => Mathf.Lerp(1, 3, Mathf.Clamp(playerCarScene.getCurrentMotorInput(), 0, 1)));
-
-		skidClipPlayer.setSpatialUpdater(() => playerCarScene.GlobalPosition);
-		skidClipPlayer.setVolumeUpdater(() => Mathf.Lerp(0, -48, playerCarScene.getIsSlipping() ? 0 : 1));
-		skidClipPlayer.setPitchScaleUpdater(() => Mathf.Lerp(0.7f, 1, Mathf.Clamp(Mathf.Abs(playerCarScene.getSpeed())/maxCollisionVelocity, 0, 1)));
+		playerCarScene.OnStaticBodyCollided += onCarStaticBodyImpact;
 
 		carScenes.Add(playerCarScene);
 
@@ -1054,17 +1053,39 @@ public partial class Main : Node3D
 		{
 			onProcessAction = (delta) =>
 			{
-				generatedSoundClipPlayers.ForEach((x) => x.process());
 				carPointClusterizer.setPoints(carScenes.Select((x, id) => new PointClusterizer.PointInfo
 				{
 					position = x.GlobalPosition,
 					id = id 
 				}).OrderBy((x) => x.position.DistanceSquaredTo(playerCharacter.GlobalPosition)));
-
-				foreach (var point in carPointClusterizer.getClusterPoints())
+				
+				foreach (var clusterId in Enumerable.Range(0, carPointClusterizer.maxClusters))
 				{
-					DebugDraw3D.DrawSphere(point, carPointClusterizer.clusterSize);
+					var engineClipPlayer = spatialAudioManager.getClipPlayer(engineChid, clusterId);
+					var skidClipPlayer = spatialAudioManager.getClipPlayer(skidChid, clusterId);
+					var cluster = carPointClusterizer.getClusterById(clusterId);
+					if (cluster == null)
+					{
+						engineClipPlayer.stop();
+						skidClipPlayer.stop();
+						continue;
+					}
+					engineClipPlayer.play();
+					skidClipPlayer.play();
+
+					DebugDraw3D.DrawSphere(cluster.Value.center, carPointClusterizer.clusterSize);
+					var carScene = carScenes[cluster.Value.rapresentativeId];
+					engineClipPlayer.setLooping(true);
+					engineClipPlayer.setPosition(carScene.GlobalPosition);
+					engineClipPlayer.setPitchScale(Mathf.Lerp(1, 3, Mathf.Clamp(carScene.getCurrentMotorInput(), 0, 1)));
+
+					skidClipPlayer.setLooping(true);
+					skidClipPlayer.setPosition(carScene.GlobalPosition);
+					skidClipPlayer.setVolume(Mathf.Lerp(0, -48, carScene.getIsSlipping() ? 0 : 1));
+					skidClipPlayer.setPitchScale(Mathf.Lerp(0.7f, 1, Mathf.Clamp(Mathf.Abs(carScene.getSpeed())/maxCollisionVelocity, 0, 1)));
 				}
+
+				spatialAudioManager.process();
 			}
 		})
 			.addTransition(onFootState.getId(), inVehicleState.getId(), mountVehicle)
@@ -1078,15 +1099,15 @@ public partial class Main : Node3D
 	private CharacterScene playerCharacter; 
 	private CarAiSpawner carAiSpawner;
 
-	private void applyImpactVelocityToCharacterScene(CharacterBody3D characterBody, Vector3 velocity)
+	private void applyImpactVelocityToCharacterScene(int id, CharacterBody3D characterBody, Vector3 velocity)
 	{
 		(characterBody.GetParent() as CharacterScene).setRbImpact(velocity);
 	}
 
 	private float maxCollisionVelocity = 20;
-	private void onCarStaticBodyImpact(Node3D body, Vector3 position, Vector3 velocity)
+	private void onCarStaticBodyImpact(int carId, Node3D body, Vector3 position, Vector3 velocity)
 	{
-		playExplosionSfxAt(position, Mathf.Clamp(velocity.Length()/maxCollisionVelocity, 0, 1));
+		playExplosionSfxAt(carId, position, Mathf.Clamp(velocity.Length()/maxCollisionVelocity, 0, 1));
 	}
 
 	private CarScene spawnAiCar(
@@ -1100,12 +1121,13 @@ public partial class Main : Node3D
 		CarScene.WheelParameters frontWheelParameters, 
 		CarScene.WheelParameters backWheelParameters)
 	{
-		var aiCar = new CarScene(this, 
+		var aiCar = new CarScene(carScenes.Count, this, 
 			bodyScene, collision, carGenerationParameters,
 			aiCarTransform,
 			carParameters, frontWheelParameters, backWheelParameters, staticLayer, rbLayer, interactableLayer);
 		
 		aiCar.OnCharacterBodyCollided += applyImpactVelocityToCharacterScene;
+		aiCar.OnStaticBodyCollided +=  onCarStaticBodyImpact;
 
 		carScenes.Add(aiCar);
 

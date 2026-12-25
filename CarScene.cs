@@ -6,9 +6,9 @@ using Godot;
 public partial class CarScene: Node3D
 {
 
-	public delegate void CharacterBodyCollided(CharacterBody3D characterBody, Vector3 ownVelocity);
+	public delegate void CharacterBodyCollided(int id, CharacterBody3D characterBody, Vector3 ownVelocity);
 	public event CharacterBodyCollided OnCharacterBodyCollided;
-	public delegate void StaticBodyCollided(Node3D staticBody3D, Vector3 position, Vector3 ownVelocity);
+	public delegate void StaticBodyCollided(int id, Node3D staticBody3D, Vector3 position, Vector3 ownVelocity);
 	public event StaticBodyCollided OnStaticBodyCollided;
 
 	public RigidBody3D rb;
@@ -130,7 +130,10 @@ public partial class CarScene: Node3D
 	public CarBuilder.CarGenerationParameters carGenerationParameters;
 
 	private float forwardSpeed;
+
+	public int id;
 	public CarScene(
+		int id,
 		Node3D parent,
 		Node3D bodyScene,
 		CollisionShape3D collision,
@@ -141,7 +144,7 @@ public partial class CarScene: Node3D
 		WheelParameters backWheelParameters, 
 		uint staticPhysicsLayer, uint rbPhysicsLayer, uint interactableLayer)
 	{
-
+		this.id = id;
 		this.GlobalTransform = transform;
 		this.staticPhysicsLayer = staticPhysicsLayer;
 		this.rbPhysicsLayer = rbPhysicsLayer;
@@ -161,11 +164,11 @@ public partial class CarScene: Node3D
 		{
 			if (body is CharacterBody3D)
 			{
-				OnCharacterBodyCollided?.Invoke((body as CharacterBody3D), rb.LinearVelocity);	
+				OnCharacterBodyCollided?.Invoke(id, (body as CharacterBody3D), rb.LinearVelocity);	
 			}
 			if (body is StaticBody3D || body is RigidBody3D)
 			{
-				OnStaticBodyCollided?.Invoke(body as Node3D, rb.GlobalPosition, rb.LinearVelocity);	
+				OnStaticBodyCollided?.Invoke(id, body as Node3D, rb.GlobalPosition, rb.LinearVelocity);	
 
 			}
 		};
