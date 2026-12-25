@@ -132,6 +132,66 @@ public static class SoundGeneration
 		clipInfo.sampleRate = sampleRate;
 		return clipInfo;
 	}
+	public static SoundClipInfo generateSkidSoundClip(double sampleRate)
+	{
+		var noteUtils = new NoteUtils();
+		var randomNote = GenericUtils.RandomUtils.PickRandom(Random.Shared, noteUtils.notes);
+		double lfoHz = 8;
+
+		var duration = 1/lfoHz * 4;
+
+		var syntesizer = new Syntesizer();
+
+		var compressor = new Compressor();
+
+		var song = new Song((comm) =>
+		{
+			if (comm.type == Song.NoteCommand.Type.Play)
+			{
+				syntesizer.playNote(comm.hz, comm.timestamp, comm.duration, comm.instrument);
+			}
+			else
+			{
+				syntesizer.stopNote(comm.hz, comm.instrument, comm.timestamp);
+			}
+		});
+
+		var testInstrument = new SkidSfx(0.05, sampleRate, lfoHz);
+		var instrumentId = syntesizer.addInstrument(testInstrument);
+		song.addNote(instrumentId, 0, duration, lfoHz);
+		song.commit();
+
+		double timestep = 1/sampleRate;
+		double time = 0;
+		int framesAvailable = (int)Mathf.Ceil(duration/timestep);
+
+		var frames = new double[framesAvailable];
+
+		for (var i=0; i<framesAvailable; i++)
+		{
+			song.update(time);
+			var val = syntesizer.sound(time);
+			frames[i] = val;
+			time += timestep;
+		}
+
+		compressor.update(frames, timestep);
+		Limiter.limitAudioBuffer(frames);
+
+		var framesLR = new Vector2[framesAvailable];
+
+		for (int i=0; i < frames.Length; i++)
+		{
+			framesLR[i] = Vector2.One * (float)frames[i];
+		}
+
+		var clipInfo = new SoundClipInfo();
+		clipInfo.duration = duration;
+		clipInfo.buffer = framesLR;
+		clipInfo.sampleRate = sampleRate;
+		return clipInfo;
+	}
+
 
 }
 
@@ -179,14 +239,14 @@ public class LaserSfx: IInstrument
 {
 	public AdrsEnvelope envAmplitude;	
 	public AdrsEnvelope envFilter;	
-	private SVF.LowPassFilter lowPassFilter;
+	private SVF.Filter lowPassFilter;
 	private double vol;
 	private double baseFreq = 200;
 	private double qFactor = 1;
 	private Action<String, double, Color> pushDebugSample;
 	public LaserSfx(double vol, double sampleRate, Action<String, double, Color> pushDebugSample)
 	{
-		lowPassFilter = new SVF.LowPassFilter(sampleRate, baseFreq, qFactor);
+		lowPassFilter = new SVF.Filter(SVF.Filter.Mode.LowPass, sampleRate, baseFreq, qFactor);
 		this.vol = vol;
 		envAmplitude = new AdrsEnvelope(0.02, 0.6, 0, 0.0);
 		envFilter = new AdrsEnvelope(0.02, 0.3, 0, 0.0);
@@ -224,7 +284,7 @@ public class EngineSfx: IInstrument
 {
 	public AdrsEnvelope envAmplitude;	
 	public AdrsEnvelope envFilter;	
-	private SVF.LowPassFilter lowPassFilter;
+	private SVF.Filter lowPassFilter;
 	private SF.Filter noiseFilter;
 	private double vol;
 	private double baseFreq = 250;
@@ -232,7 +292,7 @@ public class EngineSfx: IInstrument
 	private Action<String, double, Color> pushDebugSample;
 	public EngineSfx(double vol, double sampleRate, Action<String, double, Color> pushDebugSample)
 	{
-		lowPassFilter = new SVF.LowPassFilter(sampleRate, baseFreq, qFactor);
+		lowPassFilter = new SVF.Filter(SVF.Filter.Mode.LowPass, sampleRate, baseFreq, qFactor);
 
 		noiseFilter = new SF.Filter(SF.Filter.Mode.LowPass, 0.2, 0);
 		this.vol = vol;
@@ -276,21 +336,19 @@ public class SkidSfx: IInstrument
 {
 	public AdrsEnvelope envAmplitude;	
 	public AdrsEnvelope envFilter;	
-	private SVF.LowPassFilter lowPassFilter;
-	private SF.Filter noiseFilter;
+	private SVF.Filter noiseFilter;
 	private double vol;
-	private double baseFreq = 1000;
-	private double qFactor = 1;
-	private Action<String, double, Color> pushDebugSample;
-	public SkidSfx(double vol, double sampleRate, Action<String, double, Color> pushDebugSample)
+	private double baseFreq = 1500;
+	private double qFactor = 32;
+	private double lfoHz;
+	public SkidSfx(double vol, double sampleRate, double lfoHz)
 	{
-		lowPassFilter = new SVF.LowPassFilter(sampleRate, baseFreq, qFactor);
+		this.lfoHz = lfoHz;
+		noiseFilter = new SVF.Filter(SVF.Filter.Mode.BandPass, sampleRate, baseFreq, qFactor);
 
-		noiseFilter = new SF.Filter(SF.Filter.Mode.LowPass, 0.2, 0);
 		this.vol = vol;
 		envAmplitude = new AdrsEnvelope(0.0, 0, 0.0, 1.0);
 		envFilter = new AdrsEnvelope(0.02, 0.3, 0, 0.0);
-		this.pushDebugSample = pushDebugSample;
 	}
 
 	public (double, bool) sound(double time, Note note)
@@ -302,13 +360,15 @@ public class SkidSfx: IInstrument
 			finished = true;
 		}
 
-		var ampmod = Oscillators.getValue(Oscillators.Type.Sine, 4, time - note.timeStampOn);
+		var cutoffLfo = 100 * Oscillators.getValue(Oscillators.Type.Sine, lfoHz, time - note.timeStampOn);
+		var noise = Oscillators.getValue(Oscillators.Type.Noise, 0, 0);
+		noiseFilter.updateCoefficients(baseFreq + cutoffLfo, qFactor);
+		noise = noiseFilter.process(noise);
+		var sound = noise * 4;
 
-		var sound = ampmod * Oscillators.getValue(Oscillators.Type.Sine, note.hz * 2, time - note.timeStampOn);
+		// sound = lowPassFilter.process(sound);
 
-		sound = lowPassFilter.process(sound);
-
-		// sound = Limiter.limit(sound, 0.01) * 1.5;
+		sound = Limiter.limit(sound, 0.2) * 1.5;
 		return (sound * amp * vol , finished);
 	}
 

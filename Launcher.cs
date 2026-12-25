@@ -14,7 +14,7 @@ public partial class Launcher : Node
 	{
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		var sceneToLaunch = mainScene;
-		sceneToLaunch = testSfxScene;
+		// sceneToLaunch = testSfxScene;
 		GetTree().ChangeSceneToFile(sceneToLaunch);
 	}
 }

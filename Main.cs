@@ -334,7 +334,6 @@ public partial class Main : Node3D
 
 	private void generateRandomCarInfo(Random random)
 	{
-		
 		var maxsizeVariationPerc = 0.5f; 
 		var minsizeVariationPerc = -0.5f;
 
@@ -377,7 +376,6 @@ public partial class Main : Node3D
 		};
 
 		generatedCarInfos.Add(info);
-
 	}
 
 	public float sampleRate = 44100; 
@@ -412,6 +410,11 @@ public partial class Main : Node3D
 		public void setPitchScaleUpdater(Func<float> getPitchScale)
 		{
 			this.getPitchScale = getPitchScale;
+		}
+		private Func<float> getVolume;
+		public void setVolumeUpdater(Func<float> getVolume)
+		{
+			this.getVolume = getVolume;
 		}
 
 		public void play()
@@ -449,6 +452,10 @@ public partial class Main : Node3D
 				{
 					audioStreamPlayer.PitchScale = getPitchScale();
 				}
+				if (getVolume != null)
+				{
+					audioStreamPlayer.VolumeDb = getVolume();
+				}
 			}
 			int framesAvailable = playback.GetFramesAvailable();
 			if (framesAvailable == 0)
@@ -476,9 +483,11 @@ public partial class Main : Node3D
 	public List<GeneratedSoundClipPlayer> generatedSoundClipPlayers = [];
 	public GeneratedSoundClipPlayer explosionClipPlayer;
 	public GeneratedSoundClipPlayer engineClipPlayer;
+	public GeneratedSoundClipPlayer skidClipPlayer;
 
 	private AudioStreamPlayer3D explosion3dSoundPlayer;
 	private AudioStreamPlayer3D engine3dSoundPlayer;
+	private AudioStreamPlayer3D skid3dSoundPlayer;
 	private void setupExplosionSfxAudioStreamPlayer()
 	{
 		var explosionDuration = 0.5f;
@@ -521,6 +530,28 @@ public partial class Main : Node3D
 		
 		generatedSoundClipPlayers.Add(engineClipPlayer);
 	}
+	private void setupSkidSfxAudioStreamPlayer()
+	{
+		var skidSoundClip = SoundGeneration.generateSkidSoundClip(sampleRate);
+		skid3dSoundPlayer = new AudioStreamPlayer3D();
+
+		AddChild(skid3dSoundPlayer);
+		var generator = new AudioStreamGenerator();
+		generator.MixRate = sampleRate;
+		generator.BufferLength = (float)skidSoundClip.duration;
+		skid3dSoundPlayer.Stream = generator;
+
+		skid3dSoundPlayer.Play();
+
+		var playback = (AudioStreamGeneratorPlayback)skid3dSoundPlayer.GetStreamPlayback();
+
+		skidClipPlayer = new GeneratedSoundClipPlayer(skidSoundClip, playback);
+		skidClipPlayer.setLooping(true);
+		skidClipPlayer.setStreamPlayer(skid3dSoundPlayer);
+		skidClipPlayer.play();
+		
+		generatedSoundClipPlayers.Add(skidClipPlayer);
+	}
 
 	private void playExplosionSfxAt(Vector3 position, float intensity)
 	{
@@ -543,6 +574,7 @@ public partial class Main : Node3D
 
 		setupExplosionSfxAudioStreamPlayer();
 		setupEngineSfxAudioStreamPlayer();
+		setupSkidSfxAudioStreamPlayer();
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
@@ -741,6 +773,10 @@ public partial class Main : Node3D
 		engineClipPlayer.setSpatialUpdater(() => playerCarScene.GlobalPosition);
 		engineClipPlayer.setPitchScaleUpdater(() => Mathf.Lerp(1, 3, Mathf.Clamp(playerCarScene.getCurrentMotorInput(), 0, 1)));
 
+		skidClipPlayer.setSpatialUpdater(() => playerCarScene.GlobalPosition);
+		skidClipPlayer.setVolumeUpdater(() => Mathf.Lerp(0, -48, playerCarScene.getIsSlipping() ? 0 : 1));
+		skidClipPlayer.setPitchScaleUpdater(() => Mathf.Lerp(0.7f, 1, Mathf.Clamp(Mathf.Abs(playerCarScene.getSpeed())/maxCollisionVelocity, 0, 1)));
+
 		carScenes.Add(playerCarScene);
 
 		foreach (var child in GenericUtils.NodeUtilities.FindChildren(playerCarScene, (x) => x is MeshInstance3D))
@@ -753,7 +789,7 @@ public partial class Main : Node3D
 		var playerCarVisibilityRange = 70;
 
 		carAiSpawner = new CarAiSpawner(numOfAiCarToSpawn, maxSpawnRange, playerCarVisibilityRange, random,
-			getPlayerPosition: () => playerCarScene.GlobalPosition,
+			getPlayerPosition: () => playerCharacter.GlobalPosition,
 
 			getPossibleSpawnTransforms: (pos, range) =>
 			{

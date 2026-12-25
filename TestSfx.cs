@@ -101,7 +101,7 @@ public partial class TestSfx : Node2D
 	}
 	private void testSkid()
 	{
-		var testInstrument = new SkidSfx(0.1, sampleHz, null);
+		var testInstrument = new SkidSfx(0.1, sampleHz, 8);
 		var instrumentId = syntesizer.addInstrument(testInstrument);
 		var noteUtils = new NoteUtils();
 		var randomNote = GenericUtils.RandomUtils.PickRandom(Random.Shared, noteUtils.notes);

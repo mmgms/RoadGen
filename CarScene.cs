@@ -311,6 +311,11 @@ public partial class CarScene: Node3D
 		}
 	}
 
+	public bool getIsSlipping()
+	{
+		return isSlipping;
+	}
+
 	public void setMotorInput(float val)
 	{
 		targetMotorInput = val;
