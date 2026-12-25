@@ -6,8 +6,14 @@ TODO:
 
 
 
-- car frame
-- front car door
-- back car door
-- hood
-- trunk 
+carScene = new CarScene()
+
+playerCarScene.OnCharacterBodyCollided += applyImpactVelocityToCharacterScene;
+playerCarScene.OnStaticBodyCollided +=  onCarStaticBodyImpact;
+
+engineClipPlayer.setSpatialUpdater(() => playerCarScene.GlobalPosition);
+engineClipPlayer.setPitchScaleUpdater(() => Mathf.Lerp(1, 3, Mathf.Clamp(playerCarScene.getCurrentMotorInput(), 0, 1)));
+
+skidClipPlayer.setSpatialUpdater(() => playerCarScene.GlobalPosition);
+skidClipPlayer.setVolumeUpdater(() => Mathf.Lerp(0, -48, playerCarScene.getIsSlipping() ? 0 : 1));
+skidClipPlayer.setPitchScaleUpdater(() => Mathf.Lerp(0.7f, 1, Mathf.Clamp(Mathf.Abs(playerCarScene.getSpeed())/maxCollisionVelocity, 0, 1)));

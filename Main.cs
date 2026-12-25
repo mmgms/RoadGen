@@ -396,6 +396,11 @@ public partial class Main : Node3D
 			isLooping = val;
 		}
 
+		public bool getIsPlaying()
+		{
+			return isPlaying;
+		}
+
 		private AudioStreamPlayer3D audioStreamPlayer;
 		public void setStreamPlayer(AudioStreamPlayer3D audioStreamPlayer)
 		{
@@ -488,6 +493,122 @@ public partial class Main : Node3D
 	private AudioStreamPlayer3D explosion3dSoundPlayer;
 	private AudioStreamPlayer3D engine3dSoundPlayer;
 	private AudioStreamPlayer3D skid3dSoundPlayer;
+
+	public class SpatialAudioManager
+	{
+		private Dictionary<int, List<GeneratedSoundClipPlayer>> channelToClipPlayers;
+
+		public int addClip(SoundGeneration.SoundClipInfo clipInfo)
+		{
+			return 0;
+		}
+
+		public void addSource(int channel)
+		{
+
+		}
+	}
+
+	public class PointClusterizer
+	{
+		public struct Cluster
+		{
+			public Vector3 center;
+			public int numPoints;
+			public int rapresentativeId;
+
+			public void update(Vector3 point)
+			{
+				var sum = center * numPoints;
+				numPoints += 1;
+				center = sum / numPoints;
+			}
+		}
+
+		public struct PointInfo
+		{
+			public int id;
+			public Vector3 position;
+		}
+		private List<PointInfo> points;
+		private List<Cluster> clusters;
+
+		public float clusterSize = 5;
+		private int maxClusters;
+		private int maxPoints;
+
+		public PointClusterizer(int maxClusters, int maxPoints, float clusterSize)
+		{
+			this.maxClusters = maxClusters;
+			this.maxPoints = maxPoints;
+			this.clusterSize = clusterSize;
+			points = new List<PointInfo>(maxPoints);
+			clusters = new List<Cluster>(maxClusters);
+		}
+
+		public void setPoints(IEnumerable<PointInfo> values)
+		{
+			points.Clear();
+			foreach (var val in values)
+			{
+				if (points.Count >= maxPoints)
+				{
+					break;
+				}
+				points.Add(val);
+			}
+
+			update();
+		}
+
+		private void update()
+		{
+			clusters.Clear();
+			foreach (var point in points)
+			{
+				var cluster = getClosestCluster(point);
+				if (cluster != null)
+				{
+					cluster.Value.update(point.position);
+				}
+				else
+				{
+					if (clusters.Count < maxClusters)
+					{
+						clusters.Add(new Cluster
+						{
+							center = point.position,
+							rapresentativeId = point.id,
+							numPoints = 1
+						});
+					}
+				}
+			}
+		}
+
+		public IEnumerable<Vector3> getClusterPoints()
+		{
+			foreach (var cluster in clusters)
+			{
+				yield return cluster.center;
+			}
+		}
+
+		private Cluster? getClosestCluster(PointInfo point)
+		{
+			foreach (var cluster in clusters)
+			{
+				if (point.position.DistanceTo(cluster.center) < clusterSize)
+				{
+					return cluster;
+				}
+			}
+			return null;
+		}
+	}
+
+	private PointClusterizer carPointClusterizer;
+
 	private void setupExplosionSfxAudioStreamPlayer()
 	{
 		var explosionDuration = 0.5f;
@@ -572,6 +693,7 @@ public partial class Main : Node3D
 		AddChild(worldEnviroment);
 		spaceState3D = GetWorld3D().DirectSpaceState;
 
+		carPointClusterizer = new PointClusterizer(5, 20, 5);
 		setupExplosionSfxAudioStreamPlayer();
 		setupEngineSfxAudioStreamPlayer();
 		setupSkidSfxAudioStreamPlayer();
@@ -842,7 +964,7 @@ public partial class Main : Node3D
 		var testCharacter = new CharacterScene(this, testCharacterTransform, characterColor, playerCharacterParameters, staticLayer , rbLayer, characterLayer);
 		characters.Add(testCharacter);
 
-		setupPlayerInputHsm();
+		setupModeHsm();
 	}
 
 	private CarScene findClosestCar(Vector3 position, float radius = 2.0f)
@@ -855,9 +977,8 @@ public partial class Main : Node3D
 		return res.Select((x) => x.GetParent() as CarScene).OrderBy((x) => x.GlobalPosition.DistanceTo(position)).First();
 	}
 
-	private void setupPlayerInputHsm()
+	private void setupModeHsm()
 	{
-
 		var mountVehicle = new Event("Mount");
 		var disMountVehicle = new Event("DisMount");
 
@@ -934,6 +1055,16 @@ public partial class Main : Node3D
 			onProcessAction = (delta) =>
 			{
 				generatedSoundClipPlayers.ForEach((x) => x.process());
+				carPointClusterizer.setPoints(carScenes.Select((x, id) => new PointClusterizer.PointInfo
+				{
+					position = x.GlobalPosition,
+					id = id 
+				}).OrderBy((x) => x.position.DistanceSquaredTo(playerCharacter.GlobalPosition)));
+
+				foreach (var point in carPointClusterizer.getClusterPoints())
+				{
+					DebugDraw3D.DrawSphere(point, carPointClusterizer.clusterSize);
+				}
 			}
 		})
 			.addTransition(onFootState.getId(), inVehicleState.getId(), mountVehicle)
