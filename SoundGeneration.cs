@@ -9,12 +9,6 @@ using SVF = Synth.SVF;
 
 public static class SoundGeneration
 {
-	public class SoundClipInfo
-	{
-		public double sampleRate;
-		public double duration;
-		public Vector2[] buffer;
-	}
 	public static SoundClipInfo generateExplosionSoundClip(double sampleRate, double duration)
 	{
 		var syntesizer = new Syntesizer();
