@@ -6,7 +6,7 @@ using Godot;
 namespace AudioManager;
 public static class Utils
 {
-	public static (AudioStreamPlayer3D, AudioStreamGeneratorPlayback) addAudioStreamPlayer3D(Node3D parent, double sampleRate, double generatorDuration)
+	public static (AudioStreamPlayer3D, AudioStreamGeneratorPlayback) addAudioStreamPlayer3D(Node3D parent, double sampleRate, double generatorDuration, String bus)
 	{
 		var player = new AudioStreamPlayer3D();
 		parent.AddChild(player);
@@ -15,12 +15,13 @@ public static class Utils
 		generator.BufferLength = (float)generatorDuration;
 
 		player.Stream = generator;
+		player.Bus = bus;
 
 		player.Play();
 		var playback = (AudioStreamGeneratorPlayback)player.GetStreamPlayback();
 		return (player, playback);
 	}
-	public static (AudioStreamPlayer, AudioStreamGeneratorPlayback) addAudioStreamPlayer(Node parent, double sampleRate, double generatorDuration)
+	public static (AudioStreamPlayer, AudioStreamGeneratorPlayback) addAudioStreamPlayer(Node parent, double sampleRate, double generatorDuration, String bus)
 	{
 		var player = new AudioStreamPlayer();
 		parent.AddChild(player);
@@ -29,6 +30,7 @@ public static class Utils
 		generator.BufferLength = (float)generatorDuration;
 
 		player.Stream = generator;
+		player.Bus = bus;
 
 		player.Play();
 		var playback = (AudioStreamGeneratorPlayback)player.GetStreamPlayback();
@@ -133,10 +135,10 @@ public class RealtimePlayer
 	private bool isPlaying;
 	private Action<Vector2[], int> fillBuffer;
 	private Vector2[] frames;
-	public RealtimePlayer(Node node, double sampleRate, double duration, Action<Vector2[], int> fillBuffer)
+	public RealtimePlayer(Node node, String bus, double sampleRate, double duration, Action<Vector2[], int> fillBuffer)
 	{
 		frames = new Vector2[(int)Mathf.Ceil(duration * sampleRate)];
-		var (audioStreamPlayer, playback) = Utils.addAudioStreamPlayer(node, sampleRate, duration);
+		var (audioStreamPlayer, playback) = Utils.addAudioStreamPlayer(node, sampleRate, duration, bus);
 		this.playback = playback;
 		this.audioStreamPlayer = audioStreamPlayer;
 		this.fillBuffer = fillBuffer;
@@ -208,13 +210,13 @@ public class SpatialAudioManager
 	}
 
 	private int currId = 0;
-	public int addClip(SoundClipInfo clipInfo, int maxVoices)
+	public int addClip(SoundClipInfo clipInfo, int maxVoices, String bus)
 	{
 		var id = currId;
 		channelToClipPlayers[id] = new List<GeneratedSoundClipPlayer>();
 		foreach (var i in Enumerable.Range(0, maxVoices))
 		{
-			var (player, playback) = Utils.addAudioStreamPlayer3D(parent, sampleRate, clipInfo.duration);
+			var (player, playback) = Utils.addAudioStreamPlayer3D(parent, sampleRate, clipInfo.duration, bus);
 			var clipPlayer = new GeneratedSoundClipPlayer(clipInfo, player, playback);
 			channelToClipPlayers[id].Add(clipPlayer);
 			currId += 1;

@@ -393,17 +393,17 @@ public partial class Main : Node3D
 	{
 		var explosionDuration = 0.5f;
 		var explosionSoundClip = SoundGeneration.generateExplosionSoundClip(sampleRate, explosionDuration);
-		explosionChid = spatialAudioManager.addClip(explosionSoundClip, maxChannelsVoices);
+		explosionChid = spatialAudioManager.addClip(explosionSoundClip, maxChannelsVoices, sfxBusName);
 	}
 	private void setupEngineSfx()
 	{
 		var engineSoundClip = SoundGeneration.generateEngineSoundClip(sampleRate);
-		engineChid = spatialAudioManager.addClip(engineSoundClip, maxChannelsVoices);
+		engineChid = spatialAudioManager.addClip(engineSoundClip, maxChannelsVoices, sfxBusName);
 	}
 	private void setupSkidSfx()
 	{
 		var skidSoundClip = SoundGeneration.generateSkidSoundClip(sampleRate);
-		skidChid = spatialAudioManager.addClip(skidSoundClip, maxChannelsVoices);
+		skidChid = spatialAudioManager.addClip(skidSoundClip, maxChannelsVoices, sfxBusName);
 	}
 
 	private void playExplosionSfxAt(int id, Vector3 position, float intensity)
@@ -427,6 +427,8 @@ public partial class Main : Node3D
 
 	private int sfxBus;
 	private int musicBus;
+	private String sfxBusName;
+	private String musicBusName;
 	private async Task testRoadNetwork()
 	{
 		var enviroment = new Godot.Environment();
@@ -436,8 +438,25 @@ public partial class Main : Node3D
 		AddChild(worldEnviroment);
 		spaceState3D = GetWorld3D().DirectSpaceState;
 
+		sfxBus = 1;
+		musicBus = 2;
+		var masterBusName = "Master";
+		sfxBusName = "Sfx";
+		musicBusName = "Music";
+		AudioServer.AddBus(sfxBus);
+		AudioServer.AddBus(musicBus);
+		AudioServer.SetBusName(sfxBus, sfxBusName);
+		AudioServer.SetBusName(musicBus, musicBusName);
+		AudioServer.SetBusSend(sfxBus, masterBusName);
+		AudioServer.SetBusSend(musicBus, masterBusName);
+		AudioServer.SetBusVolumeDb(sfxBus, -6);
+		AudioServer.SetBusVolumeDb(musicBus, -6);
+
+		var buses = AudioServer.BusCount;
+		GD.Print($"Bus Count: {buses}");
+
 		var synthPlayer = SoundGeneration.getSoundTrackPlayerTest(sampleRate);
-		realtimeSoundTrackPlayer = new RealtimePlayer(this, sampleRate, realtimeBufferDuration, (b, n) => synthPlayer.fillBuffer(b, n));
+		realtimeSoundTrackPlayer = new RealtimePlayer(this, musicBusName, sampleRate, realtimeBufferDuration, (b, n) => synthPlayer.fillBuffer(b, n));
 
 		var soundClusterSize = 5; 
 		var maxPoints = 20;
@@ -449,12 +468,6 @@ public partial class Main : Node3D
 		setupEngineSfx();
 		setupSkidSfx();
 
-		sfxBus = 1;
-		musicBus = 2;
-		AudioServer.AddBus(sfxBus);
-		AudioServer.AddBus(musicBus);
-		var buses = AudioServer.BusCount;
-		GD.Print($"Bus Count: {buses}");
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
