@@ -457,7 +457,7 @@ public partial class Main : Node3D
 
 		streamPlayersManager = new StreamPlayersManager(this, sampleRate);
 
-		var synthPlayer = SoundGeneration.getSoundTrackPlayerTestBeat(sampleRate);
+		var synthPlayer = SoundGeneration.getInfiniteSong(sampleRate);
 		carRadioChannel = streamPlayersManager.addChannelRealtime(realtimeBufferDuration, sampleRate, 
 			(b, n) => synthPlayer.fillBuffer(b, n), musicBusName, StreamPlayersManager.StreamPlayerType.Normal);
 
@@ -490,12 +490,7 @@ public partial class Main : Node3D
 		AddChild(topDownCamera);
 		topDownCamera.Basis = Basis.Identity.Rotated(Vector3.Right, Mathf.DegToRad(-90));
 
-		// test4wayJunction();
-
-		// addTestRoad ([new Vector3(-2, 0, 0), new Vector3(-1, 0, 0)]);
-
 		var seed = 1532414109;
-		// seed = System.Environment.TickCount;
 
 		GD.Print(seed);
 		var random = new Random(seed);

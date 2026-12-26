@@ -7,6 +7,7 @@ using Godot;
 using SF = Synth.SimpleFilters;
 using SVF = Synth.SVF;
 using AudioManager;
+using System.Linq;
 
 public static class SoundGeneration
 {
@@ -34,6 +35,89 @@ public static class SoundGeneration
 			}
 		}
 	}	
+
+	public class InfiniteSongPlayer
+	{
+		public Action<Song.NoteCommand> executeCommand;
+		public List<(string, int)> scale;
+		public double beatTime;
+
+		public NoteUtils noteUtils;
+		public int instrument;
+		public InfiniteSongPlayer(Action<Song.NoteCommand> executeCommand, int instrument)
+		{
+			this.instrument = instrument;
+			noteUtils = new NoteUtils();
+			scale = noteUtils.getMajorScale("C", 0).ToList();
+			var tempo = 60;
+			var subbeats = 4;
+
+			beatTime = (60d / tempo) / (double)subbeats;
+
+			this.executeCommand = executeCommand;
+		}
+		public Song.NoteCommand nextNoteCommand;
+		public void updateNextNoteCommand(double time)
+		{
+			var amountOfSubbeats = (int)GenericUtils.RandomUtils.range(Random.Shared, 1, 3);
+			var (note, octave) = GenericUtils.RandomUtils.PickRandom(Random.Shared, scale);
+			var hz = noteUtils.getFrequencyPerNote(note, octave);
+			var command = new Song.NoteCommand
+			{
+				type = Song.NoteCommand.Type.Play,
+				timestamp = time + beatTime * amountOfSubbeats,
+				duration = beatTime,
+				hz = hz,
+				instrument = instrument
+			};
+			nextNoteCommand = command;
+		}
+		public void update(double time)
+		{
+			if(nextNoteCommand == null)
+			{
+				updateNextNoteCommand(time);
+				return;
+			}
+			if (time > nextNoteCommand.timestamp)
+			{
+				executeCommand(nextNoteCommand);
+				nextNoteCommand = null;
+			}
+		}
+	}
+	public static RealTimeSynthPlayer getInfiniteSong(double sampleRate)
+	{
+
+		var syntesizer = new Syntesizer();
+		var compressor = new Compressor();
+
+		var bell = new Bell(0.05);
+
+		var bellId = syntesizer.addInstrument(bell);
+		var infiniteSongPlayer = new InfiniteSongPlayer(((comm) =>
+		{
+			if (comm.type == Song.NoteCommand.Type.Play)
+			{
+				syntesizer.playNote(comm.hz, comm.timestamp, comm.duration, comm.instrument);
+			}
+			else
+			{
+				syntesizer.stopNote(comm.hz, comm.instrument, comm.timestamp);
+			}
+		}), bellId);
+
+		var player = new RealTimeSynthPlayer(sampleRate, (time) =>
+		{
+			infiniteSongPlayer.update(time);
+			var monoSample = syntesizer.sound(time);
+			monoSample = compressor.updateSingle(monoSample, 1/sampleRate);
+			monoSample = Limiter.limit(monoSample);
+			return Vector2.One * (float)monoSample;
+		});
+		return player;
+
+	}
 	public static RealTimeSynthPlayer getSoundTrackPlayerTestBeat(double sampleRate)
 	{
 		var syntesizer = new Syntesizer();
