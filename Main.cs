@@ -812,7 +812,7 @@ public partial class Main : Node3D
 					engineClipPlayer.play();
 					skidClipPlayer.play();
 
-					DebugDraw3D.DrawSphere(cluster.Value.center, carPointClusterizer.clusterSize);
+					// DebugDraw3D.DrawSphere(cluster.Value.center, carPointClusterizer.clusterSize);
 					var carScene = carScenes.First((x) => x.id == cluster.Value.rapresentativeId);
 					engineClipPlayer.setPosition(carScene.GlobalPosition);
 					engineClipPlayer.setPitchScale(Mathf.Lerp(1, 3, Mathf.Clamp(carScene.getCurrentMotorInput(), 0, 1)));
