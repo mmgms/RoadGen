@@ -34,7 +34,7 @@ public static class SoundGeneration
 			}
 		}
 	}	
-	public static RealTimeSynthPlayer getSoundTrackPlayerTest(double sampleRate)
+	public static RealTimeSynthPlayer getSoundTrackPlayerTestBeat(double sampleRate)
 	{
 		var syntesizer = new Syntesizer();
 		var compressor = new Compressor();

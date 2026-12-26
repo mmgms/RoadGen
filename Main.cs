@@ -382,9 +382,7 @@ public partial class Main : Node3D
 
 	public float sampleRate = 44100; 
 	private PointClusterizer carPointClusterizer;
-
-	private RealtimePlayer realtimeSoundTrackPlayer;
-	private SpatialAudioManager spatialAudioManager;
+	private StreamPlayersManager streamPlayersManager;
 	private int maxChannelsVoices = 5;
 	private int  explosionChid;
 	private int  engineChid;
@@ -393,17 +391,17 @@ public partial class Main : Node3D
 	{
 		var explosionDuration = 0.5f;
 		var explosionSoundClip = SoundGeneration.generateExplosionSoundClip(sampleRate, explosionDuration);
-		explosionChid = spatialAudioManager.addClip(explosionSoundClip, maxChannelsVoices, sfxBusName);
+		explosionChid = streamPlayersManager.addChannelClip(explosionSoundClip, maxChannelsVoices, sfxBusName, StreamPlayersManager.StreamPlayerType.Spatial);
 	}
 	private void setupEngineSfx()
 	{
 		var engineSoundClip = SoundGeneration.generateEngineSoundClip(sampleRate);
-		engineChid = spatialAudioManager.addClip(engineSoundClip, maxChannelsVoices, sfxBusName);
+		engineChid = streamPlayersManager.addChannelClip(engineSoundClip, maxChannelsVoices, sfxBusName, StreamPlayersManager.StreamPlayerType.Spatial);
 	}
 	private void setupSkidSfx()
 	{
 		var skidSoundClip = SoundGeneration.generateSkidSoundClip(sampleRate);
-		skidChid = spatialAudioManager.addClip(skidSoundClip, maxChannelsVoices, sfxBusName);
+		skidChid = streamPlayersManager.addChannelClip(skidSoundClip, maxChannelsVoices, sfxBusName, StreamPlayersManager.StreamPlayerType.Spatial);
 	}
 
 	private void playExplosionSfxAt(int id, Vector3 position, float intensity)
@@ -414,12 +412,12 @@ public partial class Main : Node3D
 			return;
 		}
 		var clusterId = cluster.Value.id;
-		var clipPlayer = spatialAudioManager.getClipPlayer(explosionChid, clusterId);
-		clipPlayer.setPosition(position);
-		clipPlayer.setPitchScale(Mathf.Lerp(1, 0.5f, intensity));
-		clipPlayer.setVolume(Mathf.Lerp(-12, 0, intensity));
+		var streamPlayer = streamPlayersManager.getStreamInstance(explosionChid, clusterId);
+		streamPlayer.setPosition(position);
+		streamPlayer.setPitchScale(Mathf.Lerp(1, 0.5f, intensity));
+		streamPlayer.setVolumeDb(Mathf.Lerp(-12, 0, intensity));
 
-		clipPlayer.play();
+		streamPlayer.play();
 	}
 
 	private double realtimeBufferDuration = 0.1;
@@ -429,6 +427,8 @@ public partial class Main : Node3D
 	private int musicBus;
 	private String sfxBusName;
 	private String musicBusName;
+
+	private int carRadioChannel;
 	private async Task testRoadNetwork()
 	{
 		var enviroment = new Godot.Environment();
@@ -455,19 +455,19 @@ public partial class Main : Node3D
 		var buses = AudioServer.BusCount;
 		GD.Print($"Bus Count: {buses}");
 
-		var synthPlayer = SoundGeneration.getSoundTrackPlayerTest(sampleRate);
-		realtimeSoundTrackPlayer = new RealtimePlayer(this, musicBusName, sampleRate, realtimeBufferDuration, (b, n) => synthPlayer.fillBuffer(b, n));
+		streamPlayersManager = new StreamPlayersManager(this, sampleRate);
+
+		var synthPlayer = SoundGeneration.getSoundTrackPlayerTestBeat(sampleRate);
+		carRadioChannel = streamPlayersManager.addChannelRealtime(realtimeBufferDuration, sampleRate, 
+			(b, n) => synthPlayer.fillBuffer(b, n), musicBusName, StreamPlayersManager.StreamPlayerType.Normal);
 
 		var soundClusterSize = 5; 
 		var maxPoints = 20;
 		carPointClusterizer = new PointClusterizer(maxChannelsVoices, maxPoints, soundClusterSize);
-		
-		spatialAudioManager = new SpatialAudioManager(this, sampleRate);
 
 		setupExplosionsSfx();
 		setupEngineSfx();
 		setupSkidSfx();
-
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
@@ -791,12 +791,12 @@ public partial class Main : Node3D
 		{
 			onEnterAction = () =>
 			{
-				realtimeSoundTrackPlayer.play();
+				streamPlayersManager.getStreamInstance(carRadioChannel, 0).play();
 				playerCameraController.setTarget(playerCarScene);	
 			},
 			onExitAction = () =>
 			{
-				realtimeSoundTrackPlayer.stop();
+				streamPlayersManager.getStreamInstance(carRadioChannel, 0).stop();
 			},
 			onProcessAction = (delta) =>
 			{
@@ -832,34 +832,33 @@ public partial class Main : Node3D
 				
 				foreach (var clusterId in Enumerable.Range(0, carPointClusterizer.maxClusters))
 				{
-					var engineClipPlayer = spatialAudioManager.getClipPlayer(engineChid, clusterId);
-					var skidClipPlayer = spatialAudioManager.getClipPlayer(skidChid, clusterId);
+					var engineStream = streamPlayersManager.getStreamInstance(engineChid, clusterId);
+					var skidStream = streamPlayersManager.getStreamInstance(skidChid, clusterId);
 					var cluster = carPointClusterizer.getClusterById(clusterId);
 					if (cluster == null)
 					{
-						engineClipPlayer.stop();
-						skidClipPlayer.stop();
+						engineStream.stop();
+						skidStream.stop();
 						continue;
 					}
 					DebugDraw2D.SetText($"Cluster {cluster.Value.id}", cluster.Value.rapresentativeId.ToString());
-					engineClipPlayer.setLooping(true);
-					skidClipPlayer.setLooping(true);
-					engineClipPlayer.play();
-					skidClipPlayer.play();
+					engineStream.setLooping(true);
+					skidStream.setLooping(true);
+					engineStream.play();
+					skidStream.play();
 
 					// DebugDraw3D.DrawSphere(cluster.Value.center, carPointClusterizer.clusterSize);
 					var carScene = carScenes.First((x) => x.id == cluster.Value.rapresentativeId);
-					engineClipPlayer.setPosition(carScene.GlobalPosition);
-					engineClipPlayer.setPitchScale(Mathf.Lerp(1, 3, Mathf.Clamp(carScene.getCurrentMotorInput(), 0, 1)));
+					engineStream.setPosition(carScene.GlobalPosition);
+					engineStream.setPitchScale(Mathf.Lerp(1, 3, Mathf.Clamp(carScene.getCurrentMotorInput(), 0, 1)));
 
-					skidClipPlayer.setPosition(carScene.GlobalPosition);
-					skidClipPlayer.setVolume(Mathf.Lerp(0, -48, carScene.getIsSlipping() ? 0 : 1));
-					skidClipPlayer.setPitchScale(Mathf.Lerp(0.7f, 1, Mathf.Clamp(Mathf.Abs(carScene.getSpeed())/maxCollisionVelocity, 0, 1)));
+					skidStream.setPosition(carScene.GlobalPosition);
+					skidStream.setVolumeDb(Mathf.Lerp(0, -48, carScene.getIsSlipping() ? 0 : 1));
+					skidStream.setPitchScale(Mathf.Lerp(0.7f, 1, Mathf.Clamp(Mathf.Abs(carScene.getSpeed())/maxCollisionVelocity, 0, 1)));
 				}
 				DebugDraw2D.SetText("Car id", playerCarScene.id.ToString());
 
-				spatialAudioManager.process();
-				realtimeSoundTrackPlayer.process();
+				streamPlayersManager.process();
 			}
 		})
 			.addTransition(onFootState.getId(), inVehicleState.getId(), mountVehicle)

@@ -44,18 +44,16 @@ public class SoundClipInfo
 	public Vector2[] buffer;
 }
 
-public class GeneratedSoundClipPlayer
+public class ClipPlaybackUpdater
 {
 	public SoundClipInfo clip;
 	private AudioStreamGeneratorPlayback playback;
-	private AudioStreamPlayer3D audioStreamPlayer;
 	private bool isPlaying;
 	private bool isLooping;
-	public GeneratedSoundClipPlayer(SoundClipInfo clip, AudioStreamPlayer3D audioStreamPlayer, AudioStreamGeneratorPlayback playback)
+	public ClipPlaybackUpdater(SoundClipInfo clip, AudioStreamGeneratorPlayback playback)
 	{
 		this.clip = clip;
 		this.playback = playback;
-		this.audioStreamPlayer = audioStreamPlayer;
 	}
 
 	public void setLooping(bool val)
@@ -66,19 +64,6 @@ public class GeneratedSoundClipPlayer
 	public bool getIsPlaying()
 	{
 		return isPlaying;
-	}
-
-	public void setPosition(Vector3 pos)
-	{
-		audioStreamPlayer.GlobalPosition = pos;
-	}
-	public void setPitchScale(float pitchScale)
-	{
-		audioStreamPlayer.PitchScale = pitchScale;
-	}
-	public void setVolume(float volume)
-	{
-		audioStreamPlayer.VolumeDb = volume;
 	}
 
 	public void play()
@@ -128,32 +113,21 @@ public class GeneratedSoundClipPlayer
 	}
 }
 
-public class RealtimePlayer
+public class RealtimePlaybackUpdater
 {
 	private AudioStreamGeneratorPlayback playback;
-	private AudioStreamPlayer audioStreamPlayer;
 	private bool isPlaying;
 	private Action<Vector2[], int> fillBuffer;
 	private Vector2[] frames;
-	public RealtimePlayer(Node node, String bus, double sampleRate, double duration, Action<Vector2[], int> fillBuffer)
+	public RealtimePlaybackUpdater(AudioStreamGeneratorPlayback playback, double sampleRate, double duration, Action<Vector2[], int> fillBuffer)
 	{
 		frames = new Vector2[(int)Mathf.Ceil(duration * sampleRate)];
-		var (audioStreamPlayer, playback) = Utils.addAudioStreamPlayer(node, sampleRate, duration, bus);
 		this.playback = playback;
-		this.audioStreamPlayer = audioStreamPlayer;
 		this.fillBuffer = fillBuffer;
 	}
 	public bool getIsPlaying()
 	{
 		return isPlaying;
-	}
-	public void setPitchScale(float pitchScale)
-	{
-		audioStreamPlayer.PitchScale = pitchScale;
-	}
-	public void setVolume(float volume)
-	{
-		audioStreamPlayer.VolumeDb = volume;
 	}
 	public void play()
 	{
@@ -185,20 +159,92 @@ public class RealtimePlayer
 		playback.PushBuffer(frames.AsSpan().Slice(0, framesToFill));
 	}
 }
-public class SpatialAudioManager
+public class StreamPlayersManager
 {
-	private Dictionary<int, List<GeneratedSoundClipPlayer>> channelToClipPlayers = [];
+	public enum StreamPlayerType{Normal, Spatial}
+	public enum PlaybackUpdaterType{Clip, RealTime}
+	public class StreamPlayerInstance
+	{
+		public StreamPlayerType streamPlayerType;
+		public PlaybackUpdaterType playbackUpdaterType;
+		public AudioStreamPlayer audioStreamPlayer;
+		public AudioStreamPlayer3D audioStreamPlayer3D;
+
+		public ClipPlaybackUpdater clipPlaybackUpdater;
+		public RealtimePlaybackUpdater realtimePlaybackUpdater;
+
+		public void setLooping(bool val)
+		{
+			if (playbackUpdaterType == PlaybackUpdaterType.Clip)
+			{
+				clipPlaybackUpdater.setLooping(val);
+			}
+		}
+		public void play()
+		{
+			if (playbackUpdaterType == PlaybackUpdaterType.Clip)
+			{
+				clipPlaybackUpdater.play();
+			}
+			else
+			{
+				realtimePlaybackUpdater.play();
+			}
+		}
+		public void stop()
+		{
+			if (playbackUpdaterType == PlaybackUpdaterType.Clip)
+			{
+				clipPlaybackUpdater.stop();
+			}
+			else
+			{
+				realtimePlaybackUpdater.stop();
+			}
+		}
+
+		public void setVolumeDb(float val)
+		{
+			if (streamPlayerType == StreamPlayerType.Normal)
+			{
+				audioStreamPlayer.VolumeDb = val;
+			} 
+			else
+			{
+				audioStreamPlayer3D.VolumeDb = val;
+			}
+		}
+		public void setPitchScale(float val)
+		{
+			if (streamPlayerType == StreamPlayerType.Normal)
+			{
+				audioStreamPlayer.PitchScale = val;
+			} 
+			else
+			{
+				audioStreamPlayer3D.PitchScale = val;
+			}
+		}
+		public void setPosition(Vector3 val)
+		{
+			if (streamPlayerType == StreamPlayerType.Spatial)
+			{
+				audioStreamPlayer3D.GlobalPosition = val;
+			}
+		}
+	}
+	private Dictionary<int, List<StreamPlayerInstance>> channelToClipPlayers = [];
 
 	private Node3D parent;
 	private double sampleRate;
-	public SpatialAudioManager(Node3D parent, double sampleRate)
+	public StreamPlayersManager(Node3D parent, double sampleRate)
 	{
 		this.parent = parent;
 		this.sampleRate = sampleRate;
 	}
-	public GeneratedSoundClipPlayer getClipPlayer(int channel, int id)
+	public StreamPlayerInstance getStreamInstance(int channel, int id)
 	{
-		if (!channelToClipPlayers.TryGetValue(channel, out List<GeneratedSoundClipPlayer> value))
+		if (!channelToClipPlayers.TryGetValue(channel, out List<StreamPlayerInstance> value))
 		{
 			return null;
 		}
@@ -208,28 +254,79 @@ public class SpatialAudioManager
 		}
 		return value[id];
 	}
+	private AudioStreamGeneratorPlayback createStreamPlayerPerInstance(double duration, string bus, StreamPlayerType streamPlayerType, StreamPlayerInstance instance)
+	{
+		AudioStreamGeneratorPlayback playback;
+		if (streamPlayerType == StreamPlayerType.Normal)
+		{
+			var (player, playbackSp) = Utils.addAudioStreamPlayer(parent, sampleRate, duration, bus);
+			instance.audioStreamPlayer = player;
+			playback = playbackSp;
+		}
+		else
+		{
+			var (player, playbackNr) = Utils.addAudioStreamPlayer3D(parent, sampleRate, duration, bus);
+			instance.audioStreamPlayer3D = player;
+			playback = playbackNr;
+		}
+
+		return playback;
+	}
 
 	private int currId = 0;
-	public int addClip(SoundClipInfo clipInfo, int maxVoices, String bus)
+	public int addChannelClip(SoundClipInfo clipInfo, int maxVoices, String bus, StreamPlayerType streamPlayerType)
 	{
 		var id = currId;
-		channelToClipPlayers[id] = new List<GeneratedSoundClipPlayer>();
+		channelToClipPlayers[id] = new List<StreamPlayerInstance>();
 		foreach (var i in Enumerable.Range(0, maxVoices))
 		{
-			var (player, playback) = Utils.addAudioStreamPlayer3D(parent, sampleRate, clipInfo.duration, bus);
-			var clipPlayer = new GeneratedSoundClipPlayer(clipInfo, player, playback);
-			channelToClipPlayers[id].Add(clipPlayer);
+			var instance = new StreamPlayerInstance();
+			instance.streamPlayerType = streamPlayerType;
+			instance.playbackUpdaterType = PlaybackUpdaterType.Clip;
+
+			var playback = createStreamPlayerPerInstance(clipInfo.duration, bus, streamPlayerType, instance);
+
+			var clipPlayer = new ClipPlaybackUpdater(clipInfo, playback);
+			instance.clipPlaybackUpdater = clipPlayer;
+			channelToClipPlayers[id].Add(instance);
 			currId += 1;
 		}
 		return id;
 	}
+
+	public int addChannelRealtime(double duration, double sampleRate, Action<Vector2[], int> fillBuffer, String bus, StreamPlayerType streamPlayerType)
+	{
+		var id = currId;
+		channelToClipPlayers[id] = new List<StreamPlayerInstance>();
+
+		var instance = new StreamPlayerInstance();
+		instance.streamPlayerType = streamPlayerType;
+		instance.playbackUpdaterType = PlaybackUpdaterType.RealTime;
+
+		var playback = createStreamPlayerPerInstance(duration, bus, streamPlayerType, instance);
+
+		var clipPlayer = new RealtimePlaybackUpdater(playback, sampleRate, duration, fillBuffer);
+		instance.realtimePlaybackUpdater = clipPlayer;
+
+		channelToClipPlayers[id].Add(instance);
+
+		currId += 1;
+		return id;
+	}
 	public void process()
 	{
-		foreach (var (id, players) in channelToClipPlayers)
+		foreach (var (id, instances) in channelToClipPlayers)
 		{
-			foreach (var player in players)
+			foreach (var instance in instances)
 			{
-				player.process();
+				if (instance.playbackUpdaterType == PlaybackUpdaterType.Clip)
+				{
+					instance.clipPlaybackUpdater.process();
+				}
+				else
+				{
+					instance.realtimePlaybackUpdater.process();
+				}
 			}
 		}
 	}
