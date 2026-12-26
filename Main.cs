@@ -6,6 +6,8 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 
+using AudioManager;
+
 public partial class Main : Node3D
 {
 
@@ -381,6 +383,7 @@ public partial class Main : Node3D
 	public float sampleRate = 44100; 
 	private PointClusterizer carPointClusterizer;
 
+	private RealtimePlayer realtimeSoundTrackPlayer;
 	private SpatialAudioManager spatialAudioManager;
 	private int maxChannelsVoices = 5;
 	private int  explosionChid;
@@ -419,7 +422,11 @@ public partial class Main : Node3D
 		clipPlayer.play();
 	}
 
+	private double realtimeBufferDuration = 0.1;
 	private int currCarId = 0;
+
+	private int sfxBus;
+	private int musicBus;
 	private async Task testRoadNetwork()
 	{
 		var enviroment = new Godot.Environment();
@@ -428,6 +435,9 @@ public partial class Main : Node3D
 		worldEnviroment.Environment = enviroment;
 		AddChild(worldEnviroment);
 		spaceState3D = GetWorld3D().DirectSpaceState;
+
+		var synthPlayer = SoundGeneration.getSoundTrackPlayerTest(sampleRate);
+		realtimeSoundTrackPlayer = new RealtimePlayer(this, sampleRate, realtimeBufferDuration, (b, n) => synthPlayer.fillBuffer(b, n));
 
 		var soundClusterSize = 5; 
 		var maxPoints = 20;
@@ -438,6 +448,13 @@ public partial class Main : Node3D
 		setupExplosionsSfx();
 		setupEngineSfx();
 		setupSkidSfx();
+
+		sfxBus = 1;
+		musicBus = 2;
+		AudioServer.AddBus(sfxBus);
+		AudioServer.AddBus(musicBus);
+		var buses = AudioServer.BusCount;
+		GD.Print($"Bus Count: {buses}");
 
 		await GetTree().ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
@@ -761,7 +778,12 @@ public partial class Main : Node3D
 		{
 			onEnterAction = () =>
 			{
+				realtimeSoundTrackPlayer.play();
 				playerCameraController.setTarget(playerCarScene);	
+			},
+			onExitAction = () =>
+			{
+				realtimeSoundTrackPlayer.stop();
 			},
 			onProcessAction = (delta) =>
 			{
@@ -824,6 +846,7 @@ public partial class Main : Node3D
 				DebugDraw2D.SetText("Car id", playerCarScene.id.ToString());
 
 				spatialAudioManager.process();
+				realtimeSoundTrackPlayer.process();
 			}
 		})
 			.addTransition(onFootState.getId(), inVehicleState.getId(), mountVehicle)

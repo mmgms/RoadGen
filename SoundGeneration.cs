@@ -6,10 +6,76 @@ using Godot;
 
 using SF = Synth.SimpleFilters;
 using SVF = Synth.SVF;
+using AudioManager;
 
 public static class SoundGeneration
 {
-	
+	public class RealTimeSynthPlayer
+	{
+		private double time = 0;
+		private double sampleRate;
+		private Func<double, Vector2> getSample;
+
+		public RealTimeSynthPlayer(double sampleRate, Func<double, Vector2> getSample)
+		{
+			this.sampleRate = sampleRate;
+			this.getSample = getSample;
+		}
+
+		public void fillBuffer(Vector2[] buffer, int nFrames)
+		{
+			double timestep = 1/sampleRate;
+
+			for (var i=0; i<nFrames; i++)
+			{
+				var sample = getSample(time);
+				buffer[i] = sample;
+				time += timestep;
+			}
+		}
+	}	
+	public static RealTimeSynthPlayer getSoundTrackPlayerTest(double sampleRate)
+	{
+		var syntesizer = new Syntesizer();
+		var compressor = new Compressor();
+
+		var bell = new Bell(0.05);
+		var drumKick = new DrumKick(0.25);
+		var drumSnare = new DrumSnare(0.25);
+		var drumHiHat = new DrumHiHat(0.25);
+
+		var bellId = syntesizer.addInstrument(bell);
+		var drumKickId = syntesizer.addInstrument(drumKick);
+		var drumSnareId = syntesizer.addInstrument(drumSnare);
+		var drumHiHatId = syntesizer.addInstrument(drumHiHat);
+
+		var sequencer = new Song.Sequencer(90, 4, 4);
+		sequencer.addChannel(drumKickId,   "X...X...X..X.X..", 60);
+		sequencer.addChannel(drumSnareId,  "..X...X...X...X.", 165);
+		sequencer.addChannel(drumHiHatId,  "X.X.X.X.X.X.X.XX", 300);
+		sequencer.setExecuteCommand((comm) =>
+		{
+			if (comm.type == Song.NoteCommand.Type.Play)
+			{
+				syntesizer.playNote(comm.hz, comm.timestamp, comm.duration, comm.instrument);
+			}
+			else
+			{
+				syntesizer.stopNote(comm.hz, comm.instrument, comm.timestamp);
+			}
+		});
+
+		var player = new RealTimeSynthPlayer(sampleRate, (time) =>
+		{
+			sequencer.update(time);
+			var monoSample = syntesizer.sound(time);
+			monoSample = compressor.updateSingle(monoSample, 1/sampleRate);
+			monoSample = Limiter.limit(monoSample);
+			return Vector2.One * (float)monoSample;
+		});
+		return player;
+
+	}
 	public static SoundClipInfo storeInstrumentIntoClip(IInstrument instrument, double sampleRate, double duration, double hz)
 	{
 		var syntesizer = new Syntesizer();
@@ -270,3 +336,169 @@ public class SkidSfx: IInstrument
 
 }
 
+
+public class Bell: IInstrument
+{
+	public AdrsEnvelope env;	
+	public double vol;
+	public Bell(double vol = 1)
+	{
+		this.vol = vol;
+		env = new AdrsEnvelope(0.01, 1.0, 1.0, 0.0);
+	}
+	public (double, bool) sound(double time, Note note)
+	{
+		var finished = false;
+		double amp = env.getValue(time, note.timeStampOn, note.timeStampOff, note.isOn);
+		if (amp <= 0 && (time - note.timeStampOn) > 0)
+		{
+			finished = true;
+		}
+
+		var sound = 
+			+ 1 * Oscillators.getValue(Oscillators.Type.Sine, note.hz, time - note.timeStampOn, 5, 0.001)
+			+ 0.5 * Oscillators.getValue(Oscillators.Type.Sine, note.hz * 2, time - note.timeStampOn)
+			+ 0.25 * Oscillators.getValue(Oscillators.Type.Sine, note.hz * 4, time - note.timeStampOn);
+		return (sound * amp * vol , finished);
+	}
+}
+public class Bell8: IInstrument
+{
+	public AdrsEnvelope env;	
+	public double vol;
+	public Bell8(double vol = 1)
+	{
+		this.vol = vol;
+		env = new AdrsEnvelope(0.01, 0.5, 1.0, 0.8);
+	}
+	public (double, bool) sound(double time, Note note)
+	{
+
+		var finished = false;
+		double amp = env.getValue(time, note.timeStampOn, note.timeStampOff, note.isOn);
+		if (amp <= 0 && (time - note.timeStampOn) > 0)
+		{
+			finished = true;
+		}
+		var sound = 
+			+ 1 * Oscillators.getValue(Oscillators.Type.Square, note.hz, time - note.timeStampOn, 5, 0.001)
+			+ 0.5 * Oscillators.getValue(Oscillators.Type.Sine, note.hz * 2, time - note.timeStampOn)
+			+ 0.25 * Oscillators.getValue(Oscillators.Type.Sine, note.hz * 4, time - note.timeStampOn);
+		return (sound * amp * vol , finished);
+	}
+}
+public class Harmonica: IInstrument
+{
+	public AdrsEnvelope env;	
+	public double vol;
+	public Harmonica(double vol = 0.3)
+	{
+		this.vol = vol;
+		env = new AdrsEnvelope(0.0, 1.0, 0.1, 0.95);
+	}
+	public (double, bool) sound(double time, Note note)
+	{
+		var finished = false;
+		double amp = env.getValue(time, note.timeStampOn, note.timeStampOff, note.isOn);
+		if (amp <= 0 && (time - note.timeStampOn) > 0)
+		{
+			finished = true;
+		}
+
+		var sound = 
+			+ 1 * Oscillators.getValue(Oscillators.Type.SawAnalog, note.hz/2, time - note.timeStampOn, 5, 0.001)
+			+ 1 * Oscillators.getValue(Oscillators.Type.Square, note.hz, time - note.timeStampOn, 5, 0.001)
+			+ 0.5 * Oscillators.getValue(Oscillators.Type.Square, note.hz * 2, time - note.timeStampOn)
+			+ 0.05 * Oscillators.getValue(Oscillators.Type.Noise, note.hz * 4, time - note.timeStampOn);
+		return (sound * amp * vol , finished);
+	}
+}
+
+
+public class DrumKick: IInstrument
+{
+	public AdrsEnvelope env;	
+	public double vol;
+	public double maxLifetime;
+
+	public DrumKick(double vol = 1)
+	{
+		this.vol = vol;
+		env = new AdrsEnvelope(0.01, 0.15, 0.0, 0.0);
+		maxLifetime = 1.5;
+	}
+	public (double, bool) sound(double time, Note note)
+	{
+		var finished = false;
+		double amp = env.getValue(time, note.timeStampOn, note.timeStampOff, note.isOn);
+		if (maxLifetime > 0 && (time - note.timeStampOn) > maxLifetime)
+		{
+			finished = true;
+		}
+
+		var sound = 
+			+ 0.99 * Oscillators.getValue(Oscillators.Type.Sine, note.hz, time - note.timeStampOn, 1, 1)
+			+ 0.01 * Oscillators.getValue(Oscillators.Type.Noise, 0, time - note.timeStampOn);
+		return (sound * amp * vol , finished);
+
+
+	}
+}
+
+public class DrumSnare: IInstrument
+{
+	public AdrsEnvelope env;	
+	public double vol;
+	public double maxLifetime;
+
+	public DrumSnare(double vol = 1)
+	{
+		this.vol = vol;
+		env = new AdrsEnvelope(0.0, 0.2, 0.0, 0.0);
+		maxLifetime = 1.0;
+	}
+	public (double, bool) sound(double time, Note note)
+	{
+		var finished = false;
+		double amp = env.getValue(time, note.timeStampOn, note.timeStampOff, note.isOn);
+		if (maxLifetime > 0 && (time - note.timeStampOn) > maxLifetime)
+		{
+			finished = true;
+		}
+
+		var sound = 
+			+ 0.5 * Oscillators.getValue(Oscillators.Type.Sine, note.hz, time - note.timeStampOn, 0.5, 1)
+			+ 0.5 * Oscillators.getValue(Oscillators.Type.Noise, 0, time - note.timeStampOn);
+		return (sound * amp * vol , finished);
+
+
+	}
+
+}
+public class DrumHiHat: IInstrument
+{
+	public AdrsEnvelope env;	
+	public double vol;
+	public double maxLifetime;
+
+	public DrumHiHat(double vol = 0.5)
+	{
+		this.vol = vol;
+		env = new AdrsEnvelope(0.01, 0.05, 0.0, 0.0);
+		maxLifetime = 1.0;
+	}
+	public (double, bool) sound(double time, Note note)
+	{
+		var finished = false;
+		double amp = env.getValue(time, note.timeStampOn, note.timeStampOff, note.isOn);
+		if (maxLifetime > 0 && (time - note.timeStampOn) > maxLifetime)
+		{
+			finished = true;
+		}
+
+		var sound = 
+			+ 0.1 * Oscillators.getValue(Oscillators.Type.Square, note.hz, time - note.timeStampOn, 1.5, 1)
+			+ 0.9 * Oscillators.getValue(Oscillators.Type.Noise, 0, time - note.timeStampOn);
+		return (sound * amp * vol , finished);
+	}
+}
